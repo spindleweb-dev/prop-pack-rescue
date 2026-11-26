@@ -36,6 +36,9 @@ JavaScript + HTML Canvas as a learning project. All code and graphics are origin
   - **The Rock Wyrm** (after level 3) – an armoured worm that bursts out of burrow holes, sweeps
     the floor and rears up spitting rocks. Drop dynamite beside it when it rears up to crack its
     plates and stun it, then burn its head with the laser.
+  - **The Broodmother** (after level 6) – a huge spider in a web across the roof. While the lanterns
+    burn she stays in her web (the silk soaks up the laser) and lowers spiderlings. Knock the
+    lanterns out and she hunts you – drops on her thread to strike – and that's your chance.
   Beaten bosses burst into a shower of gold. (Test buttons "Boss 1–3" in the tuning panel.)
 - Creatures: bats, spiders, moths, wall snakes (lunge out of holes; only hittable when out) and
   armoured scorpions (need a sustained laser burst or dynamite)
