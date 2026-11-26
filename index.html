@@ -1338,24 +1338,26 @@ const CAVERNS = [
   { name: 'THE STAIRWAY',
     map: ['####################',
           '#..................#',
-          '#..............###.#',
           '#..................#',
-          '#..........###.....#',
+          '#...........####...#',
           '#..................#',
-          '#......###.........#',
+          '#.......###........#',
           '#..................#',
-          '...###.............#',
+          '#...###............#',
+          '...................#',
           '..P................#',
           '####################'],
+    // every step leaves two tiles of headroom above and below it, so the hero fits everywhere
     gold: () => [
-      ...trail('c', 44, 153, 296, 153, 22),
-      ...trail('g', 72, 118, 280, 22, 14),                 // a diagonal up the steps
-      ...trail('c', 52, 120, 92, 120, 4),                  // on each step
-      ...trail('c', 116, 88, 156, 88, 4),
-      ...trail('c', 180, 56, 220, 56, 4),
-      ...arcOf('c', 240, 120, 26, PI * 1.05, PI * 1.95, 8),
-      ...trail('c', 300, 60, 300, 140, 8),
-      nug('r', 264, 20),                                   // a ruby on the top step
+      ...trail('c', 44, 153, 296, 153, 22),                // along the floor, under the bottom step too
+      ...trail('g', 76, 98, 244, 34, 12),                  // a diagonal climbing over the steps
+      ...trail('c', 68, 104, 108, 104, 4),                 // along each step
+      ...trail('c', 132, 72, 172, 72, 4),
+      ...trail('c', 198, 40, 250, 40, 5),
+      ...arcOf('c', 120, 136, 22, PI * 1.05, PI * 1.95, 7),// arcs over the floor between the steps
+      ...arcOf('c', 236, 120, 26, PI * 1.05, PI * 1.95, 8),
+      ...trail('c', 300, 60, 300, 140, 8),                 // down the far wall
+      nug('r', 222, 26),                                   // a ruby on the top step
     ] },
 ];
 
