@@ -27,6 +27,11 @@ JavaScript + HTML Canvas as a learning project. All code and graphics are origin
 - Acceleration-based physics with a live tuning panel (top-right of the page)
 - Segmented laser, dynamite with realistic explosions, breakable walls
 - Gold & copper ore veins – mine them for money ($)
+- Every $2,000 of gold earns a spare hero, and the gold you find in a level is counted into the
+  score at the end of it
+- A hidden door in every level: a faint doorway-shaped seam in the rock with a glint running
+  round it. Burn or blast it open to drop into a treasure cavern full of gold trails and a gem –
+  grab what you can and get back out before the 20-second cave-in, or the gold is buried
 - Creatures: bats, spiders, moths, wall snakes (lunge out of holes; only hittable when out) and
   armoured scorpions (need a sustained laser burst or dynamite)
 - Recorded sound effects with a compressor/limiter mix bus

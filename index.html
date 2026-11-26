@@ -115,7 +115,16 @@ const PTS_ENEMY = 50, PTS_WALL = 75, PTS_MINER = 1000, PTS_DYNAMITE_BONUS = 50;
 const ORE = {
   g: { name: 'gold',   nuggets: 3, value: 50, laserTime: 1.2, color: '#ffd23a', dark: '#a87808', light: '#fff6b0' },
   c: { name: 'copper', nuggets: 4, value: 10, laserTime: 0.8, color: '#e07a3a', dark: '#8a3a14', light: '#ffc49a' },
+  // gems only turn up loose, in the secret treasure caverns
+  r: { name: 'ruby',    gem: true, value: 250, color: '#e01840', dark: '#6a0418', light: '#ffb0c0' },
+  e: { name: 'emerald', gem: true, value: 200, color: '#18c060', dark: '#045a24', light: '#b0ffd0' },
 };
+
+// Gold pays off two ways: every GOLD_LIFE_EVERY dollars earns a spare hero, and the gold
+// mined in a level is counted into the score at the end of it.
+const GOLD_LIFE_EVERY = 2000;
+const GOLD_SCORE = 2;                  // points per $ in the end-of-level tally
+const CAVE_TIME = 20;                  // seconds before a treasure cavern caves in
 const NUGGET_LIFE = 14;                // seconds before a dropped nugget crumbles away
 
 // ---------------------------------------------------------------------
@@ -136,6 +145,7 @@ function sideBySide(left, right) { return left.map((row, i) => row + right[i]); 
 const LEVELS = [
   { // ---------------- LEVEL 1: two rooms straight down ----------------
     name: 'THE FIRST SHAFT',
+    secret: [0, 20, 1],          // hidden door to a treasure cavern: [col, bottom row, side it opens to]
     rock: '#b86a2c', dark: '#8a4a1a', light: '#e08c4c', wall: '#e8c070', bgTop: '#24140a', bgBot: '#0b0603',
     deco: { moss: 0.25, grass: 0.18, hang: 0.10, side: 0.08, puddle: 0.10 },   // chances per suitable tile
     ores: [[0,1,'g'], [19,18,'g'], [10,4,'g'], [0,14,'c'], [0,7,'c'], [19,14,'c'], [17,9,'c'], [9,9,'c']],
@@ -167,6 +177,7 @@ const LEVELS = [
   },
   { // ---------------- LEVEL 2: three rooms, lantern & lava -------------
     name: 'LANTERN LIGHT',
+    secret: [0, 9, 1],          // hidden door to a treasure cavern: [col, bottom row, side it opens to]
     rock: '#5f8a2a', dark: '#3f6a1a', light: '#86b048', wall: '#d0d878', bgTop: '#121c0a', bgBot: '#050902',
     deco: { moss: 0.45, grass: 0.22, hang: 0.22, side: 0.16, puddle: 0.10 },   // a damp, mossy level
     ores: [[19,21,'g'], [0,25,'g'], [3,10,'g'], [15,12,'c'], [16,22,'c'], [0,2,'c'], [6,21,'c'], [8,16,'c']],
@@ -210,6 +221,7 @@ const LEVELS = [
   },
   { // ---------------- LEVEL 3: a 2x2 grid of rooms ---------------------
     name: 'CROSSROADS',
+    secret: [4, 8, 1],          // hidden door to a treasure cavern: [col, bottom row, side it opens to]
     extras: [[14,5,'N']],   // N = wall snake, K = armoured scorpion
     rock: '#2f62a8', dark: '#1f4278', light: '#5888d0', wall: '#98c0f0', bgTop: '#0a1426', bgBot: '#03060d',
     deco: { moss: 0.20, grass: 0.05, hang: 0.14, side: 0.10, puddle: 0.28 },   // wet: lots of puddles
@@ -269,6 +281,7 @@ const LEVELS = [
   },
   { // ---------------- LEVEL 4: four rooms, lava floors -----------------
     name: 'LAVA LINES',
+    secret: [19, 3, -1],          // hidden door to a treasure cavern: [col, bottom row, side it opens to]
     extras: [[1,20,'K']],   // N = wall snake, K = armoured scorpion
     rock: '#8a3aa8', dark: '#5a1a78', light: '#b060d0', wall: '#e0a8f0', bgTop: '#1a0c24', bgBot: '#07030c',
     deco: { moss: 0.08, grass: 0.00, hang: 0.05, side: 0.04, puddle: 0.05 },   // hot and dry near the lava
@@ -325,6 +338,7 @@ const LEVELS = [
   },
   { // ---------------- LEVEL 5: Lantern Hall – three rooms down: twin walls, spiders guarding the ore ----------------
     name: 'LANTERN HALL',
+    secret: [19, 28, -1],          // hidden door to a treasure cavern: [col, bottom row, side it opens to]
     extras: [[12,5,'N'], [17,3,'K']],   // N = wall snake, K = armoured scorpion
     rock: '#6e7480', dark: '#4a505a', light: '#9aa2ae', wall: '#c8ccd4', bgTop: '#14161c', bgBot: '#06070a',
     deco: { moss: 0.30, grass: 0.10, hang: 0.15, side: 0.10, puddle: 0.12 },
@@ -370,6 +384,7 @@ const LEVELS = [
   },
   { // ---------------- LEVEL 6: Lava Run – a 2x2 loop: right, down, back left past hanging lava ----------------
     name: 'LAVA RUN',
+    secret: [19, 3, -1],          // hidden door to a treasure cavern: [col, bottom row, side it opens to]
     extras: [[11,4,'N'], [34,9,'K']],   // N = wall snake, K = armoured scorpion
     rock: '#a8483a', dark: '#7a2e24', light: '#d07060', wall: '#e8b0a0', bgTop: '#200c08', bgBot: '#0a0403',
     deco: { moss: 0.04, grass: 0.03, hang: 0.03, side: 0.02, puddle: 0.03 },
@@ -403,6 +418,7 @@ const LEVELS = [
   },
   { // ---------------- LEVEL 7: The Dark – four rooms deep, lit only by lanterns ----------------
     name: 'THE DARK',
+    secret: [19, 3, -1],          // hidden door to a treasure cavern: [col, bottom row, side it opens to]
     extras: [[1,35,'N'], [18,7,'N']],   // N = wall snake, K = armoured scorpion
     rock: '#2a8a86', dark: '#1a5e5a', light: '#50b8b2', wall: '#a0e0dc', bgTop: '#082020', bgBot: '#020a0a',
     deco: { moss: 0.35, grass: 0.05, hang: 0.25, side: 0.15, puddle: 0.20 },
@@ -460,6 +476,7 @@ const LEVELS = [
   },
   { // ---------------- LEVEL 8: Switchback – 3x2 rooms: snake right, drop, and come all the way back ----------------
     name: 'SWITCHBACK',
+    secret: [0, 16, 1],          // hidden door to a treasure cavern: [col, bottom row, side it opens to]
     extras: [[58,4,'N'], [38,16,'K'], [17,16,'K']],   // N = wall snake, K = armoured scorpion
     rock: '#b08a2a', dark: '#7a5e18', light: '#d8b450', wall: '#f0dc98', bgTop: '#1e1606', bgBot: '#0a0702',
     deco: { moss: 0.15, grass: 0.20, hang: 0.08, side: 0.06, puddle: 0.08 },
@@ -493,6 +510,7 @@ const LEVELS = [
   },
   { // ---------------- LEVEL 9: The Long Drop – five rooms deep down a lava-walled shaft ----------------
     name: 'THE LONG DROP',
+    secret: [19, 3, -1],          // hidden door to a treasure cavern: [col, bottom row, side it opens to]
     extras: [[1,38,'N'], [13,38,'K']],   // N = wall snake, K = armoured scorpion
     rock: '#4a4a52', dark: '#2e2e34', light: '#72727c', wall: '#b0b0bc', bgTop: '#0e0e12', bgBot: '#040406',
     deco: { moss: 0.06, grass: 0.00, hang: 0.06, side: 0.04, puddle: 0.10 },
@@ -562,6 +580,7 @@ const LEVELS = [
   },
   { // ---------------- LEVEL 10: The Deep – the last miner – everything the mine can throw at you ----------------
     name: 'THE DEEP',
+    secret: [59, 16, -1],          // hidden door to a treasure cavern: [col, bottom row, side it opens to]
     extras: [[12,5,'N'], [1,15,'N'], [29,27,'K'], [33,16,'K']],   // N = wall snake, K = armoured scorpion
     rock: '#8a1e2a', dark: '#5a1018', light: '#b84452', wall: '#e89aa4', bgTop: '#1e060a', bgBot: '#0a0204',
     deco: { moss: 0.03, grass: 0.00, hang: 0.03, side: 0.02, puddle: 0.04 },
@@ -843,7 +862,7 @@ function tileAt(c, r) {
   if (r < 0 || c < 0 || r >= level.rows || c >= level.cols) return '#';
   return level.tiles[r][c];
 }
-function isSolid(t) { return t === '#' || t === 'W' || t === 'L' || t === 'g' || t === 'c'; }
+function isSolid(t) { return t === '#' || t === 'W' || t === 'L' || t === 'g' || t === 'c' || t === 'H'; }
 
 // Call fn(tile, col, row) for every tile a rectangle overlaps; stop on true.
 function anyTileUnder(x, y, w, h, fn) {
@@ -889,11 +908,13 @@ try { hiScore = +localStorage.getItem('propPackHi') || 0; } catch (e) {}
 let player = null, enemies = [], lanterns = [], miner = null, dynamite = null, particles = [];
 let roomX = 0, roomY = 0, checkpoint = null, lightsOut = false, flash = 0, shake = 0;
 let scorches = [], mapVersion = 0, blasting = false;
-let money = 0, nuggets = [];          // money is kept for the whole game – ready for a future shop   // mapVersion changes whenever the map does (for the HD tile cache)
+let money = 0, nuggets = [], nextGoldLife = GOLD_LIFE_EVERY, levelGold = 0, goldTally = 0;
+let cave = null, fadeA = 0, caveBannerT = 0;   // cave = the treasure cavern you're in (null = the normal level)
+          // money is kept for the whole game – ready for a future shop   // mapVersion changes whenever the map does (for the HD tile cache)
 let stateTimer = 0, tallyAcc = 0, tickT = 0, globalT = 0;
 
-function loadLevel(i) {
-  const def = LEVELS[i];
+function loadLevel(i) { return loadDef(LEVELS[i]); }
+function loadDef(def) {
   level = { def, cols: def.map[0].length, rows: def.map.length, tiles: [], wallHp: new Map() };
   enemies = []; lanterns = []; miner = null; dynamite = null; particles = []; scorches = []; nuggets = [];
   lightsOut = false; flash = 0; shake = 0; mapVersion++;
@@ -916,6 +937,15 @@ function loadLevel(i) {
   });
   // Place the ore veins listed for this level.
   for (const [c, r, kind] of def.ores || []) if (level.tiles[r] && level.tiles[r][c] === '#') level.tiles[r][c] = kind;
+  // The hidden door: two tiles of what looks like ordinary rock.
+  level.secret = null;
+  if (def.secret) {
+    const [c, r, d] = def.secret;
+    if (tileAt(c, r) === '#' && tileAt(c, r - 1) === '#') {
+      level.tiles[r][c] = 'H'; level.tiles[r - 1][c] = 'H';
+      level.secret = { c, r, d, state: 'hidden' };                    // hidden → open → used
+    }
+  }
   placeDecorations();
   // Extra creatures listed for this level (wall snakes, scorpions)
   for (const [c, r, kind] of def.extras || []) spawnExtra(c, r, kind);
@@ -931,6 +961,7 @@ function loadLevel(i) {
 
 function startGame(startLevel = 0) {
   score = 0; money = 0; lives = START_LIVES; nextExtraLife = EXTRA_LIFE_EVERY; levelIndex = startLevel;
+  nextGoldLife = GOLD_LIFE_EVERY; cave = null; fadeA = 0;
   beginLevel();
 }
 
@@ -940,6 +971,7 @@ function startGame(startLevel = 0) {
 let jumpToLevel = null, levelBannerT = 0;
 function requestLevel(n) { if (n >= 0 && n < LEVELS.length) { jumpToLevel = n; paused = false; } }
 function beginLevel() {
+  cave = null; levelGold = 0; goldTally = 0;
   const start = loadLevel(levelIndex);
   power = 100; dynamiteLeft = DYNAMITE_PER_LIFE;
   spawnPlayer(start);
@@ -1034,7 +1066,7 @@ function updatePlaying(dt) {
   const p = player;
 
   // Power drains constantly – it's your timer.
-  power -= (100 / (LEVELS[levelIndex].powerSeconds || POWER_SECONDS)) * dt;
+  if (!cave) power -= (100 / (LEVELS[levelIndex].powerSeconds || POWER_SECONDS)) * dt;   // the cavern has its own clock
   if (power <= 0) { power = 0; killPlayer(); return; }
   if (p.invuln > 0) p.invuln -= dt;
 
@@ -1078,7 +1110,7 @@ function updatePlaying(dt) {
   if (p.firing) fireLaser(dt);
 
   // --- Dynamite: drop it, then get clear! ---
-  if (pressed.down && p.onGround && dynamiteLeft > 0 && !dynamite) {
+  if (pressed.down && p.onGround && dynamiteLeft > 0 && !dynamite && !cave) {
     dynamite = { x: p.x + PW / 2 - 2, y: p.y + PH - 9, fuse: FUSE };
     dynamiteLeft--;
     noiseBurst(0.12, 0.12); tone(220, 0.05, 'square', 0.04);   // strike + thunk as it's dropped
@@ -1117,6 +1149,12 @@ function updatePlaying(dt) {
 
   updateDecorations(dt);
 
+  // --- Treasure cavern: its countdown, and the way back out ---
+  if (cave) { updateCave(dt); if (cave) updateRoom(false); return; }
+
+  // --- Found the hidden door? Step through it. ---
+  if (updateSecret(dt)) return;
+
   // --- Reached the miner? ---
   if (miner && overlap(p, miner)) { rescueMiner(); return; }
 
@@ -1130,7 +1168,7 @@ function fireLaser(dt) {
   // March the beam forward 2px at a time until it hits something solid.
   for (; len < LASER_LEN; len += 2) {
     const x = x0 + dir * len, c = Math.floor(x / TILE), r = Math.floor(y / TILE), t = tileAt(c, r);
-    if (isSolid(t)) { if (t === 'W') damageWall(c, r, dt, x, y); else if (ORE[t]) damageOre(c, r, dt, x, y); break; }
+    if (isSolid(t)) { if (t === 'W' || t === 'H') damageWall(c, r, dt, x, y); else if (ORE[t]) damageOre(c, r, dt, x, y); break; }
   }
   p.beamEnd = x0 + dir * len;
   const beam = { x: Math.min(x0, p.beamEnd), y: y - 1, w: Math.max(1, len), h: 3 };
@@ -1187,40 +1225,220 @@ function mineOre(c, r, ox, oy) {
 function updateNuggets(dt) {
   const p = player;
   for (const n of nuggets) {
-    n.life -= dt; n.age += dt; n.spin += dt * 4;
-    n.vy = Math.min(n.vy + 480 * dt, 200);
-    if (moveX(n, n.vx * dt)) n.vx *= -0.5;
-    n.onGround = false;
-    if (moveY(n, n.vy * dt)) {
-      if (n.vy > 0) { n.onGround = true; n.vy = Math.abs(n.vy) > 40 ? -n.vy * 0.35 : 0; if (Math.abs(n.vy) > 5) tone(2200, 0.02, 'square', 0.015); }
-      else n.vy = 0;
+    n.spin += dt * 4;
+    if (n.fixed) n.y = n.baseY + Math.sin(globalT * 3 + n.ph) * 1.2;   // cavern treasure hangs in the air, bobbing
+    else {
+      n.life -= dt; n.age += dt;
+      n.vy = Math.min(n.vy + 480 * dt, 200);
+      if (moveX(n, n.vx * dt)) n.vx *= -0.5;
+      n.onGround = false;
+      if (moveY(n, n.vy * dt)) {
+        if (n.vy > 0) { n.onGround = true; n.vy = Math.abs(n.vy) > 40 ? -n.vy * 0.35 : 0; if (Math.abs(n.vy) > 5) tone(2200, 0.02, 'square', 0.015); }
+        else n.vy = 0;
+      }
+      if (n.onGround) n.vx *= Math.pow(0.02, dt);      // friction
+      if (touchesTile(n, 'L')) { n.life = 0; burst(n.x + 2, n.y, '#ff8040', 5); continue; }
     }
-    if (n.onGround) n.vx *= Math.pow(0.02, dt);      // friction
-    if (touchesTile(n, 'L')) { n.life = 0; burst(n.x + 2, n.y, '#ff8040', 5); continue; }
     if (n.age > 0.35 && overlap({ x: p.x - 2, y: p.y - 2, w: p.w + 4, h: p.h + 4 }, n)) {   // collected!
-      const ore = ORE[n.kind]; n.life = 0; money += ore.value;
+      const ore = ORE[n.kind]; n.life = 0;
+      if (cave) cave.gold += ore.value; else addMoney(ore.value);       // cavern gold is only yours once you get out
       addP({ type: 'text', x: n.x + 2, y: n.y - 4, vy: -22, life: 0.9, text: '+$' + ore.value, color: ore.light });
-      burst(n.x + 2, n.y + 1, ore.light, 6, 40);
-      tone(n.kind === 'g' ? 1320 : 990, 0.06, 'square', 0.05); tone(n.kind === 'g' ? 1980 : 1320, 0.12, 'square', 0.05, 0, 0.06);
+      burst(n.x + 2, n.y + 1, ore.light, ore.gem ? 14 : 6, 40);
+      if (ore.gem) [1568, 2093, 2637, 3136].forEach((f, i) => tone(f, 0.1, 'triangle', 0.05, 0, i * 0.05));
+      else { const k = cave ? 1 + Math.min(0.5, (cave.streak = (cave.streak || 0) + 1) * 0.012) : 1;   // in a cavern the chime climbs as you sweep a trail
+        tone((n.kind === 'g' ? 1320 : 990) * k, 0.06, 'square', 0.05); tone((n.kind === 'g' ? 1980 : 1320) * k, 0.12, 'square', 0.05, 0, 0.06); }
     }
   }
   nuggets = nuggets.filter(n => n.life > 0);
 }
 
+// ---------------------------------------------------------------------
+// GOLD → LIVES, SECRET DOORS AND TREASURE CAVERNS
+// ---------------------------------------------------------------------
+function addMoney(v) {
+  money += v; levelGold += v;
+  while (money >= nextGoldLife) {                       // every $2,000: a spare hero
+    lives++; nextGoldLife += GOLD_LIFE_EVERY;
+    addP({ type: 'text', x: player.x + PW / 2, y: player.y - 14, vy: -14, life: 1.8, text: 'EXTRA LIFE!', color: '#80ff80' });
+    [784, 988, 1175, 1568].forEach((f, i) => tone(f, 0.13, 'square', 0.05, 0, i * 0.09));
+  }
+}
+
+function openSecret() {                     // the cracked rock gives way: a doorway full of golden light
+  const s = level.secret; if (!s || s.state !== 'hidden') return;
+  s.state = 'open';
+  const x = s.c * TILE + 8, y = (s.r - 1) * TILE + 16;
+  addP({ type: 'text', x, y: y - 22, vy: -10, life: 2.2, text: 'SECRET!', color: '#ffe080' });
+  addP({ type: 'light', x, y, life: 0.8, size: 46 });
+  burst(x, y, '#ffe080', 18, 60);
+  [523, 659, 784, 1047, 1319].forEach((f, i) => tone(f, 0.16, 'triangle', 0.05, 0, i * 0.07));
+}
+function updateSecret(dt) {
+  const s = level.secret; if (!s || s.state !== 'open') return false;
+  const x = s.c * TILE, y = (s.r - 1) * TILE;
+  if (inCurrentRoom(x + 8, y + 16) && Math.random() < 0.3)         // golden motes drifting out of the doorway
+    addP({ type: 'ember', x: x + rnd(3, 13), y: y + rnd(4, 30), vx: s.d * rnd(5, 20), vy: rnd(-14, -2), life: rnd(0.6, 1.3), color: Math.random() < 0.5 ? '#ffe080' : '#fff4c0', size: 0.7 });
+  if (overlap(player, { x: x + 3, y: y + 4, w: 10, h: 26 })) { enterCave(); return true; }
+  return false;
+}
+
+// The caverns: one screen each, gold laid out in trails to sweep through on the prop-pack.
+function nug(kind, x, y) {
+  const big = ORE[kind].gem;
+  return { kind, x: x - (big ? 3.5 : 2.5), y: y - (big ? 3 : 2), w: big ? 7 : 5, h: big ? 6 : 4, baseY: y - (big ? 3 : 2),
+           age: 1, vx: 0, vy: 0, life: Infinity, spin: rnd(6), ph: rnd(6), fixed: true };
+}
+const trail = (kind, x0, y0, x1, y1, n) => Array.from({ length: n }, (_, i) => nug(kind, x0 + (x1 - x0) * i / (n - 1), y0 + (y1 - y0) * i / (n - 1)));
+const arcOf = (kind, cx, cy, r, a0, a1, n) => Array.from({ length: n }, (_, i) => { const a = a0 + (a1 - a0) * i / (n - 1); return nug(kind, cx + Math.cos(a) * r, cy + Math.sin(a) * r); });
+const PI = Math.PI;
+const CAVERNS = [
+  { name: 'THE GILDED HALL',
+    map: ['####################',
+          '#..................#',
+          '#..................#',
+          '#...######.........#',
+          '#..................#',
+          '#..................#',
+          '#.........######...#',
+          '#..................#',
+          '...................#',
+          '..P................#',
+          '####################'],
+    gold: () => [
+      ...trail('c', 44, 153, 296, 153, 22),                // along the floor
+      ...arcOf('g', 112, 50, 30, PI * 1.1, PI * 1.9, 7),   // a rainbow over the first ledge
+      ...trail('c', 72, 70, 152, 70, 8),                   // under that ledge
+      ...trail('g', 168, 88, 248, 88, 6),                  // along the second ledge
+      ...trail('c', 296, 44, 296, 136, 10),                // down the far wall
+      ...arcOf('c', 264, 40, 16, 0, PI * 2 * 11 / 12, 12), // a ring…
+      nug('r', 264, 40),                                   // …with a ruby in it
+    ] },
+  { name: 'THE PILLARS',
+    map: ['####################',
+          '#......#....#......#',
+          '#......#....#......#',
+          '#......#....#......#',
+          '#......#....#......#',
+          '#..................#',
+          '#..................#',
+          '#...####....####...#',
+          '...................#',
+          '..P................#',
+          '####################'],
+    gold: () => [
+      ...trail('c', 44, 153, 296, 153, 20),
+      ...trail('g', 160, 26, 160, 98, 7),                  // down the gap between the pillars
+      ...arcOf('g', 96, 112, 22, PI * 1.05, PI * 1.95, 6), // over each ledge
+      ...arcOf('g', 224, 112, 22, PI * 1.05, PI * 1.95, 6),
+      ...trail('c', 40, 28, 40, 100, 8),                   // up both sides
+      ...trail('c', 280, 28, 280, 100, 8),
+      ...arcOf('c', 160, 100, 40, PI * 0.15, PI * 0.85, 9),// a smile under the middle
+      nug('e', 160, 16),                                   // an emerald up at the top
+    ] },
+  { name: 'THE STAIRWAY',
+    map: ['####################',
+          '#..................#',
+          '#..............###.#',
+          '#..................#',
+          '#..........###.....#',
+          '#..................#',
+          '#......###.........#',
+          '#..................#',
+          '...###.............#',
+          '..P................#',
+          '####################'],
+    gold: () => [
+      ...trail('c', 44, 153, 296, 153, 22),
+      ...trail('g', 72, 118, 280, 22, 14),                 // a diagonal up the steps
+      ...trail('c', 52, 120, 92, 120, 4),                  // on each step
+      ...trail('c', 116, 88, 156, 88, 4),
+      ...trail('c', 180, 56, 220, 56, 4),
+      ...arcOf('c', 240, 120, 26, PI * 1.05, PI * 1.95, 8),
+      ...trail('c', 300, 60, 300, 140, 8),
+      nug('r', 264, 20),                                   // a ruby on the top step
+    ] },
+];
+
+function enterCave() {
+  const s = level.secret, L = CAVERNS[levelIndex % CAVERNS.length];
+  cave = { saved: { level, enemies, lanterns, miner, particles, scorches, nuggets, checkpoint, lightsOut, drips, ripples },
+           gold: 0, t: CAVE_TIME, collapse: 0, armed: false, sec: CAVE_TIME, name: L.name };
+  dynamite = null; player.firing = false;
+  const def = Object.assign({}, LEVELS[levelIndex], { name: L.name, map: L.map, ores: [], extras: [], secret: null });
+  const start = loadDef(def);
+  nuggets = L.gold().filter(n => !rectHitsSolid(n.x, n.y, n.w, n.h));   // never leave treasure stuck inside rock
+  drips = []; ripples = [];
+  Object.assign(player, { x: start.x, y: start.y, vx: 0, vy: 0, facing: 1, invuln: 0 });
+  cave.exit = { x: -4, y: 8 * TILE + 2, w: 9, h: 2 * TILE - 2 };   // the hole you came in by
+  updateRoom(true); roomKey = ''; fadeA = 1; caveBannerT = 2.4;
+  [392, 523, 659, 784, 1047].forEach((f, i) => tone(f, 0.2, 'triangle', 0.05, 0, i * 0.06));
+}
+function exitCave(lost) {
+  const S = cave.saved, gold = cave.gold;
+  level = S.level; enemies = S.enemies; lanterns = S.lanterns; miner = S.miner; particles = S.particles;
+  scorches = S.scorches; nuggets = S.nuggets; drips = S.drips; ripples = S.ripples;
+  cave = null;
+  const s = level.secret; s.state = 'used';
+  level.tiles[s.r][s.c] = '#'; level.tiles[s.r - 1][s.c] = '#'; mapVersion++;   // the way in falls shut behind you
+  const oc = s.c + s.d;
+  Object.assign(player, { x: oc * TILE + (TILE - PW) / 2, y: (s.r + 1) * TILE - PH, vx: 0, vy: 0, facing: s.d, invuln: 1 });
+  updateRoom(true); lightsOut = S.lightsOut; roomKey = ''; fadeA = 1;
+  smokePuffs(s.c * TILE + 8, s.r * TILE, 4, 6);
+  const tx = player.x + PW / 2, ty = player.y - 10;
+  if (lost) {
+    addP({ type: 'text', x: tx, y: ty, vy: -12, life: 2.2, text: 'THE GOLD IS BURIED!', color: '#ff7050' });
+  } else if (gold) {
+    addMoney(gold);
+    addP({ type: 'text', x: tx, y: ty, vy: -12, life: 2.2, text: '+$' + gold + ' TREASURE', color: '#ffe060' });
+    [784, 1047, 1319, 1568].forEach((f, i) => tone(f, 0.12, 'square', 0.05, 0, i * 0.07));
+  }
+}
+function updateCave(dt) {
+  const p = player;
+  if (cave.collapse > 0) {                                    // the roof comes down
+    cave.collapse -= dt; shake = Math.max(shake, 0.6);
+    for (let i = 0; i < 3; i++) { const x = rnd(16, 304); debris(x, rnd(14, 24), level.def.rock, 1, x + rnd(-3, 3), -40); }
+    if (Math.random() < 0.4) smokePuffs(rnd(20, 300), rnd(20, 150), 1, 10);
+    if (cave.collapse <= 0) exitCave(true);
+    return;
+  }
+  cave.t -= dt;
+  if (!cave.armed && cave.t < CAVE_TIME - 0.6) cave.armed = true;
+  const urgency = 1 - cave.t / CAVE_TIME;
+  if (Math.random() < 0.12 + urgency * 0.9)                  // grit trickling from the roof, more and more
+    addP({ type: 'dust', x: rnd(18, 302), y: 17, vx: rnd(-4, 4), vy: rnd(25, 70), life: rnd(0.8, 1.6), size: rnd(0.5, 1.2), grow: rnd(1, 3) });
+  if (cave.t < 6 && Math.random() < 0.05) { const x = rnd(20, 300); debris(x, 18, level.def.rock, 1, x, -40); }
+  if (cave.t < 5) shake = Math.max(shake, 0.05 + (5 - cave.t) * 0.03);
+  const sec = Math.ceil(cave.t);
+  if (sec !== cave.sec) {
+    cave.sec = sec;
+    if (sec <= 5) tone(sec <= 2 ? 1175 : 880, 0.07, 'square', 0.05);          // warning beeps
+    if (sec % 4 === 0 || sec <= 5) noiseBurst(0.25 + urgency * 0.3, 0.06 + urgency * 0.08);   // groaning rock
+  }
+  if (cave.armed && overlap(p, cave.exit)) { exitCave(false); return; }
+  if (cave.t <= 0) {
+    cave.collapse = 1.4; flash = 0.12; cave.t = 0;
+    noiseBurst(1.4, 0.45); tone(55, 1.4, 'sawtooth', 0.12, 28);
+  }
+}
+
 // Destroy the whole connected breakable wall (flood fill), not just one tile.
 function destroyWall(c, r, ox, oy) {   // (ox, oy) = where the blast came from, if any
+  const kind = tileAt(c, r); if (kind !== 'W' && kind !== 'H') return;   // a brick wall, or a hidden door
+  const col = kind === 'H' ? level.def.rock : level.def.wall;
   const stack = [[c, r]]; let n = 0;
   while (stack.length) {
     const [cc, rr] = stack.pop();
-    if (tileAt(cc, rr) !== 'W') continue;
+    if (tileAt(cc, rr) !== kind) continue;
     level.tiles[rr][cc] = '.'; level.wallHp.delete(cc + ',' + rr); n++;
     const x = cc * TILE + 8, y = rr * TILE + 8;
-    debris(x, y, level.def.wall, 7, ox, oy);
+    debris(x, y, col, 7, ox, oy);
     smokePuffs(x, y, 2, 6);
-    burst(x, y, level.def.wall, 3);
+    burst(x, y, col, 3);
     stack.push([cc + 1, rr], [cc - 1, rr], [cc, rr + 1], [cc, rr - 1]);
   }
   if (n) { addScore(PTS_WALL); if (!blasting) noiseBurst(0.35, 0.18); shake = Math.max(shake, 0.25); mapVersion++; }
+  if (n && kind === 'H') openSecret();
 }
 
 function fuseTip() {   // where the burning end of the fuse is right now
@@ -1237,7 +1455,7 @@ function explode() {
   const c0 = Math.floor((cx - BLAST_RADIUS) / TILE), c1 = Math.floor((cx + BLAST_RADIUS) / TILE);
   const r0 = Math.floor((cy - BLAST_RADIUS) / TILE), r1 = Math.floor((cy + BLAST_RADIUS) / TILE);
   for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++)
-    if (tileAt(c, r) === 'W' && Math.hypot(c * TILE + 8 - cx, r * TILE + 8 - cy) <= BLAST_RADIUS) destroyWall(c, r, cx, cy);
+    if ((tileAt(c, r) === 'W' || tileAt(c, r) === 'H') && Math.hypot(c * TILE + 8 - cx, r * TILE + 8 - cy) <= BLAST_RADIUS) destroyWall(c, r, cx, cy);
   for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++)
     if (ORE[tileAt(c, r)] && Math.hypot(c * TILE + 8 - cx, r * TILE + 8 - cy) <= BLAST_RADIUS) mineOre(c, r, cx, cy);
   for (const n of nuggets) { const d = Math.hypot(n.x - cx, n.y - cy) || 1; if (d < BLAST_RADIUS) { n.vx += (n.x - cx) / d * 120; n.vy -= 120; } }
@@ -1339,7 +1557,7 @@ function updateDying(dt) {
 }
 
 function rescueMiner() {
-  state = 'levelDone'; stateTimer = 1.5; tallyAcc = 0; tickT = 0.8;
+  state = 'levelDone'; stateTimer = 1.5; tallyAcc = 0; tickT = 0.8; goldTally = levelGold;
   player.firing = false; dynamite = null;
   addScore(PTS_MINER);
   [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.18, 'square', 0.06, 0, i * 0.12));
@@ -1355,6 +1573,12 @@ function updateLevelDone(dt) {
   } else if (dynamiteLeft > 0) {
     tickT -= dt;
     if (tickT <= 0) { dynamiteLeft--; addScore(PTS_DYNAMITE_BONUS); tone(600, 0.08, 'square', 0.05); tickT = 0.25; }
+  } else if (goldTally > 0) {               // then the gold you found, $ by $
+    tickT -= dt;
+    if (tickT <= 0) {
+      const d = Math.min(goldTally, Math.max(10, Math.round(levelGold / 40)));
+      goldTally -= d; addScore(d * GOLD_SCORE); tone(rnd(1900, 2300), 0.04, 'square', 0.035); tickT = 0.035;
+    }
   } else {
     stateTimer -= dt;
     if (stateTimer <= 0) {
@@ -1411,6 +1635,8 @@ function step(dt) {
   if (pressed.crt) { CRT.on = !CRT.on; applyGfxMode(); }
   if (jumpToLevel !== null) { const n = jumpToLevel; jumpToLevel = null; startGame(n); }
   if (levelBannerT > 0 && state === 'playing' && !paused) levelBannerT -= dt;
+  if (caveBannerT > 0 && !paused) caveBannerT -= dt;
+  if (fadeA > 0) fadeA = Math.max(0, fadeA - dt * 2.2);
   if (state === 'title') {
     if (pressed.start || pressed.fire) startGame();
   } else if (state === 'playing') {
@@ -1442,10 +1668,18 @@ function drawTiles() {
   const c0 = roomX * ROOM_COLS, r0 = roomY * ROOM_ROWS;
   for (let r = r0; r < r0 + ROOM_ROWS; r++) for (let c = c0; c < c0 + ROOM_COLS; c++) {
     const t = tileAt(c, r), x = c * TILE, y = r * TILE;
-    if (t === '#' && !lightsOut) {
+    if ((t === '#' || t === 'H') && !lightsOut) {
       rect(x, y, TILE, TILE, d.rock);
       rect(x, y + ((r % 2) ? 4 : 11), TILE, 2, d.dark);        // horizontal rock bands
       if (!isSolid(tileAt(c, r - 1))) rect(x, y, TILE, 2, d.light); // lit top edge
+      if (t === 'H') {                                           // a faint seam outlining a doorway, and a glint
+        const top = tileAt(c, r - 1) !== 'H';
+        rect(x + 3, y + (top ? 2 : 0), 1, top ? 14 : 16, d.dark); rect(x + 12, y + (top ? 2 : 0), 1, top ? 14 : 16, d.dark);
+        if (top) rect(x + 3, y + 2, 10, 1, d.dark);
+        if (top && (globalT % 2.6) < 0.15) rect(x + 7, y + 2, 2, 1, '#fff0a0');
+        const hp = level.wallHp.get(c + ',' + r);
+        if (hp !== undefined) { ctx.globalAlpha = 1 - hp / WALL_LASER_TIME; rect(x, y, TILE, TILE, '#ff3000'); ctx.globalAlpha = 1; }
+      }
     } else if (t === 'W' && !lightsOut) {
       rect(x, y, TILE, TILE, d.wall);
       rect(x, y + 7, TILE, 2, d.dark);
@@ -1610,8 +1844,17 @@ function drawNuggets() {
   for (const n of nuggets) {
     if (n.life < 3 && Math.floor(globalT * 8) % 2) continue;      // blink before vanishing
     const ore = ORE[n.kind];
+    if (ore.gem) { rect(n.x + 2, n.y, 3, 6, ore.color); rect(n.x, n.y + 2, 7, 2, ore.color); rect(n.x + 2, n.y + 1, 2, 2, ore.light); continue; }
     rect(n.x, n.y, 5, 4, ore.color); rect(n.x, n.y, 3, 2, ore.light); rect(n.x + 3, n.y + 3, 2, 1, ore.dark);
   }
+}
+function drawSecretDoor() {   // classic: the open doorway, and the hole back out of a cavern
+  const s = level.secret;
+  if (s && s.state === 'open') {
+    const x = s.c * TILE, y = (s.r - 1) * TILE;
+    rect(x, y, TILE, 2 * TILE, '#000'); rect(x + 4, y + 4, 8, 28, Math.floor(globalT * 4) % 2 ? '#806010' : '#604008');
+  }
+  if (cave) { rect(0, 8 * TILE, 4, 2 * TILE, '#000'); }
 }
 function drawTextParticles() {
   for (const q of particles) if (q.type === 'text') {
@@ -1687,7 +1930,7 @@ function glow(g, x, y, r, color) {
   gr.addColorStop(0, color); gr.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = gr; g.fillRect(x - r, y - r, r * 2, r * 2);
 }
-const isRock = (c, r) => { const t = tileAt(c, r); return t === '#' || t === 'g' || t === 'c'; };
+const isRock = (c, r) => { const t = tileAt(c, r); return t === '#' || t === 'g' || t === 'c' || t === 'H'; };
 
 // ---- Realistic textures (Enhanced mode) ---------------------------------
 // Seamless textures generated from lit height maps (see TEX_DATA at the end of
@@ -2065,9 +2308,26 @@ function drawOreSparkleHD(g) {   // twinkling star glints on ore veins
   g.globalCompositeOperation = 'source-over';
 }
 
+function drawGemHD(g, n, ore) {         // a cut stone: faceted, with a bright table and a sparkle
+  const cx = n.x + 3.5, cy = n.y + 3;
+  g.globalCompositeOperation = 'lighter'; glow(g, cx, cy, 9, ore.name === 'ruby' ? 'rgba(255,40,80,0.25)' : 'rgba(40,255,120,0.22)'); g.globalCompositeOperation = 'source-over';
+  const pts = [[0, -3.4], [3.2, -1.2], [2.2, 2.8], [-2.2, 2.8], [-3.2, -1.2]];
+  g.fillStyle = ore.dark; g.beginPath(); pts.forEach(([x, y], i) => i ? g.lineTo(cx + x, cy + y) : g.moveTo(cx + x, cy + y)); g.closePath(); g.fill();
+  for (let i = 0; i < 5; i++) {                       // facets, lit from the upper left
+    const [ax, ay] = pts[i], [bx, by] = pts[(i + 1) % 5];
+    g.fillStyle = [ore.light, ore.color, ore.dark, ore.color, ore.light][i];
+    g.globalAlpha = 0.85; g.beginPath(); g.moveTo(cx, cy - 0.2); g.lineTo(cx + ax, cy + ay); g.lineTo(cx + bx, cy + by); g.closePath(); g.fill();
+  }
+  g.globalAlpha = 1;
+  g.fillStyle = 'rgba(255,255,255,0.8)'; g.beginPath(); g.moveTo(cx - 1.2, cy - 1.4); g.lineTo(cx + 0.6, cy - 1.8); g.lineTo(cx + 0.2, cy - 0.4); g.closePath(); g.fill();
+  const tw = Math.max(0, Math.sin(globalT * 3 + n.ph));
+  if (tw > 0.85) { g.strokeStyle = 'rgba(255,255,255,0.9)'; g.lineWidth = 0.35; g.beginPath();
+    g.moveTo(cx + 1.6, cy - 4.8); g.lineTo(cx + 1.6, cy - 1.6); g.moveTo(cx, cy - 3.2); g.lineTo(cx + 3.2, cy - 3.2); g.stroke(); }
+}
 function drawNuggetsHD(g) {
   for (const n of nuggets) {
     if (n.life < 3 && Math.floor(globalT * 8) % 2) continue;
+    if (ORE[n.kind].gem) { drawGemHD(g, n, ORE[n.kind]); continue; }
     const ore = ORE[n.kind], cx = n.x + 2.5, cy = n.y + 2;
     g.fillStyle = 'rgba(0,0,0,0.35)'; g.beginPath(); g.ellipse(cx, n.y + 4.1, 3, 0.7, 0, 0, Math.PI * 2); g.fill();
     const gr = g.createRadialGradient(cx - 1, cy - 1, 0.1, cx, cy, 3.2);
@@ -2081,6 +2341,65 @@ function drawNuggetsHD(g) {
     if (ore.name === 'gold') glow(g, cx, cy, 7, 'rgba(255,200,60,0.15)');
     g.globalCompositeOperation = 'source-over';
   }
+}
+
+// The hidden door: a hairline seam in the rock shaped like a doorway, with a glint that runs
+// along it every few seconds. Once broken open: a dark doorway full of golden light.
+function drawSecretDoorHD(g) {
+  const s = level.secret;
+  if (s && !lightsOut) {
+    const x = s.c * TILE, y = (s.r - 1) * TILE, X0 = x + 2.5, X1 = x + 13.5, Y0 = y + 3, Y1 = y + 32;
+    if (s.state === 'hidden') {
+      g.strokeStyle = 'rgba(10,6,2,0.72)'; g.lineWidth = 0.6;
+      g.beginPath(); g.moveTo(X0, Y1); g.lineTo(X0, Y0 + 4); g.quadraticCurveTo(X0, Y0, x + 8, Y0); g.quadraticCurveTo(X1, Y0, X1, Y0 + 4); g.lineTo(X1, Y1); g.stroke();
+      g.strokeStyle = 'rgba(255,230,160,0.24)'; g.lineWidth = 0.3;
+      g.beginPath(); g.moveTo(X0 + 0.5, Y1); g.lineTo(X0 + 0.5, Y0 + 4.2); g.quadraticCurveTo(X0 + 0.5, Y0 + 0.6, x + 8, Y0 + 0.6); g.stroke();
+      const ph = (globalT % 3.2) / 0.9;                     // a glint running round the seam
+      if (ph < 1) {
+        const k = ph, gx = k < 0.5 ? X0 + (x + 8 - X0) * (k * 2) : x + 8 + (X1 - x - 8) * ((k - 0.5) * 2);
+        g.globalCompositeOperation = 'lighter'; glow(g, gx, Y0 + 0.5, 3.2, 'rgba(255,240,180,0.9)'); g.globalCompositeOperation = 'source-over';
+      }
+      g.globalCompositeOperation = 'lighter'; glow(g, x + 8, Y1 - 2, 5, `rgba(255,190,70,${0.05 + 0.04 * Math.sin(globalT * 2)})`); g.globalCompositeOperation = 'source-over';
+    } else if (s.state === 'open') {
+      const gr = g.createLinearGradient(0, Y0, 0, Y1);
+      gr.addColorStop(0, '#070402'); gr.addColorStop(1, '#1a0e04');
+      g.fillStyle = gr; g.beginPath(); g.moveTo(X0, Y1); g.lineTo(X0, Y0 + 4); g.quadraticCurveTo(X0, Y0, x + 8, Y0); g.quadraticCurveTo(X1, Y0, X1, Y0 + 4); g.lineTo(X1, Y1); g.closePath(); g.fill();
+      const pulse = 0.75 + 0.25 * Math.sin(globalT * 3);
+      g.globalCompositeOperation = 'lighter';
+      glow(g, x + 8, y + 20, 10 * pulse, 'rgba(255,200,80,0.55)');
+      glow(g, x + 8, y + 18, 22, 'rgba(255,170,50,0.18)');
+      g.globalCompositeOperation = 'source-over';
+    }
+  }
+  if (cave) {   // the hole you came in through, in the cavern's left wall
+    const gr = g.createLinearGradient(-2, 0, 6, 0); gr.addColorStop(0, '#000'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.fillRect(-2, 8 * TILE, 8, 2 * TILE);
+    const t = Math.min(1, (CAVE_TIME - cave.t) / 0.6);
+    g.globalCompositeOperation = 'lighter'; glow(g, 2, 9 * TILE, 10, `rgba(150,200,255,${0.08 * t})`); g.globalCompositeOperation = 'source-over';
+  }
+}
+
+// Treasure cavern countdown + gold carried (screen coordinates, both modes)
+function drawCaveOverlay() {
+  if (cave) {
+    const t = Math.max(0, cave.t), urgent = t < 5, blink = urgent && Math.floor(globalT * 6) % 2;
+    ctx.globalAlpha = 0.72; rect(VIEW_W / 2 - 64, 3, 128, 13, '#000'); ctx.globalAlpha = 1;
+    if (cave.armed && cave.collapse <= 0) {             // where the way out is
+      ctx.globalAlpha = 0.65 + 0.35 * Math.sin(globalT * 5);
+      text('< OUT', 6, 8 * TILE - 9, t < 5 ? '#ff8060' : '#a0d0ff', 6); ctx.globalAlpha = 1;
+    }
+    const secs = Math.ceil(t);
+    text('CAVE-IN ' + (secs < 10 ? '0' : '') + secs, VIEW_W / 2 - 58, 6, blink ? '#ffffff' : urgent ? '#ff5040' : '#ffb040', 7);
+    text('$' + cave.gold, VIEW_W / 2 + 58, 6, '#ffd23a', 7, 'right');
+    if (caveBannerT > 0) {
+      ctx.globalAlpha = Math.min(1, caveBannerT * 1.5);
+      ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(VIEW_W / 2 - 110, 70, 220, 28);
+      text('TREASURE CAVERN  ·  ' + cave.name, VIEW_W / 2, 74, '#ffd23a', 8, 'center');
+      text('grab the gold and get out before it caves in!', VIEW_W / 2, 86, '#f0e0c0', 6, 'center');
+      ctx.globalAlpha = 1;
+    }
+  }
+  if (fadeA > 0) { ctx.globalAlpha = fadeA; rect(0, 0, VIEW_W, VIEW_H, '#000'); ctx.globalAlpha = 1; }
 }
 
 function drawTextHD(g) {
@@ -2695,6 +3014,7 @@ function drawWorldHD() {
   drawDecorationsHD(g);
   drawFleckTwinkleHD(g);
   drawOreSparkleHD(g);
+  drawSecretDoorHD(g);
   drawLanternsHD(g); drawMinerHD(g); drawEnemiesHD(g); drawDynamiteHD(g);
   drawNuggetsHD(g);
   drawPlayerHD(g);
@@ -2886,7 +3206,7 @@ function render() {
     ctx.beginPath(); ctx.rect(0, 0, VIEW_W, VIEW_H); ctx.clip();
     ctx.translate(-roomX * VIEW_W + sx, -roomY * VIEW_H + sy);     // camera = current room (+ shake)
     if (HD) drawWorldHD();
-    else { drawTiles(); drawLanterns(); drawMiner(); drawEnemies(); drawDynamite(); drawNuggets(); drawPlayer(); drawParticles(); drawTextParticles(); }
+    else { drawTiles(); drawSecretDoor(); drawLanterns(); drawMiner(); drawEnemies(); drawDynamite(); drawNuggets(); drawPlayer(); drawParticles(); drawTextParticles(); }
     ctx.restore();
     if (flash > 0) { ctx.globalAlpha = HD ? 0.55 * flash / 0.12 : 0.85; rect(0, 0, VIEW_W, VIEW_H, '#fff8e0'); ctx.globalAlpha = 1; }
     if (HD) {   // gentle vignette
@@ -2894,16 +3214,17 @@ function render() {
       v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,0.5)');
       ctx.fillStyle = v; ctx.fillRect(0, 0, VIEW_W, VIEW_H);
     }
+    drawCaveOverlay();
     HD ? drawHUDHD() : drawHUD();
     if (paused) centerBanner([['PAUSED', '#f0d030'], ['press P to continue']]);
-    else if (state === 'playing' && levelBannerT > 0) {        // level name at the start of each level
+    else if (state === 'playing' && levelBannerT > 0 && !cave) {   // level name at the start of each level
       ctx.globalAlpha = Math.min(1, levelBannerT * 1.5);
       const t = 'LEVEL ' + (levelIndex + 1) + (LEVELS[levelIndex].name ? '  ·  ' + LEVELS[levelIndex].name : '');
       ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(VIEW_W / 2 - 110, 10, 220, 16);
       text(t, VIEW_W / 2, 14, '#ffd23a', 8, 'center');
       ctx.globalAlpha = 1;
     }
-    else if (state === 'levelDone') centerBanner([['MINER RESCUED!', '#40e040'], ['counting bonus...']]);
+    else if (state === 'levelDone') centerBanner([['MINER RESCUED!', '#40e040'], ['GOLD FOUND  $' + levelGold, '#ffd23a'], ['counting bonus...']]);
     else if (state === 'gameover') centerBanner([['GAME OVER', '#ff5040'], ['score ' + score + '   money $' + money], ['press Enter']]);
     else if (state === 'win') centerBanner([['ALL MINERS RESCUED!', '#40e040'], ['score ' + score + '   money $' + money], ['press Enter']]);
   }
