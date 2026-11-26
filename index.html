@@ -909,7 +909,8 @@ let player = null, enemies = [], lanterns = [], miner = null, dynamite = null, p
 let roomX = 0, roomY = 0, checkpoint = null, lightsOut = false, flash = 0, shake = 0;
 let scorches = [], mapVersion = 0, blasting = false;
 let money = 0, nuggets = [], nextGoldLife = GOLD_LIFE_EVERY, levelGold = 0, goldTally = 0;
-let cave = null, fadeA = 0, caveBannerT = 0;   // cave = the treasure cavern you're in (null = the normal level)
+let cave = null, fadeA = 0, caveBannerT = 0;
+let boss = null, bossShots = [], bossBannerT = 0, jumpToBoss = null;   // boss = the boss fight in progress (null = none)   // cave = the treasure cavern you're in (null = the normal level)
           // money is kept for the whole game – ready for a future shop   // mapVersion changes whenever the map does (for the HD tile cache)
 let stateTimer = 0, tallyAcc = 0, tickT = 0, globalT = 0;
 
@@ -961,7 +962,7 @@ function loadDef(def) {
 
 function startGame(startLevel = 0) {
   score = 0; money = 0; lives = START_LIVES; nextExtraLife = EXTRA_LIFE_EVERY; levelIndex = startLevel;
-  nextGoldLife = GOLD_LIFE_EVERY; cave = null; fadeA = 0;
+  nextGoldLife = GOLD_LIFE_EVERY; cave = null; fadeA = 0; boss = null; bossShots = [];
   beginLevel();
 }
 
@@ -971,7 +972,7 @@ function startGame(startLevel = 0) {
 let jumpToLevel = null, levelBannerT = 0;
 function requestLevel(n) { if (n >= 0 && n < LEVELS.length) { jumpToLevel = n; paused = false; } }
 function beginLevel() {
-  cave = null; levelGold = 0; goldTally = 0;
+  cave = null; boss = null; bossShots = []; levelGold = 0; goldTally = 0;
   const start = loadLevel(levelIndex);
   power = 100; dynamiteLeft = DYNAMITE_PER_LIFE;
   spawnPlayer(start);
@@ -1066,7 +1067,7 @@ function updatePlaying(dt) {
   const p = player;
 
   // Power drains constantly – it's your timer.
-  if (!cave) power -= (100 / (LEVELS[levelIndex].powerSeconds || POWER_SECONDS)) * dt;   // the cavern has its own clock
+  if (!cave) power -= (100 / ((boss ? boss.B.powerSeconds : LEVELS[levelIndex].powerSeconds) || POWER_SECONDS)) * dt;   // the cavern has its own clock
   if (power <= 0) { power = 0; killPlayer(); return; }
   if (p.invuln > 0) p.invuln -= dt;
 
@@ -1152,6 +1153,9 @@ function updatePlaying(dt) {
   // --- Treasure cavern: its countdown, and the way back out ---
   if (cave) { updateCave(dt); if (cave) updateRoom(false); return; }
 
+  // --- Boss fight ---
+  if (boss) { updateBoss(dt); if (boss) updateRoom(false); return; }
+
   // --- Found the hidden door? Step through it. ---
   if (updateSecret(dt)) return;
 
@@ -1171,7 +1175,19 @@ function fireLaser(dt) {
     if (isSolid(t)) { if (t === 'W' || t === 'H') damageWall(c, r, dt, x, y); else if (ORE[t]) damageOre(c, r, dt, x, y); break; }
   }
   p.beamEnd = x0 + dir * len;
-  const beam = { x: Math.min(x0, p.beamEnd), y: y - 1, w: Math.max(1, len), h: 3 };
+  let beam = { x: Math.min(x0, p.beamEnd), y: y - 1, w: Math.max(1, len), h: 3 };
+  if (boss && !boss.dying && !boss.gone) {          // the boss blocks the beam where it hits
+    let best = null;
+    for (const h of boss.B.hitboxes(boss)) if (overlap(beam, h)) {
+      const hx = dir > 0 ? h.x : h.x + h.w;
+      if (!best || (hx - x0) * dir < (best.hx - x0) * dir) best = { h, hx };
+    }
+    if (best) {
+      p.beamEnd = best.hx; len = Math.abs(best.hx - x0);
+      beam = { x: Math.min(x0, p.beamEnd), y: y - 1, w: Math.max(1, len), h: 3 };
+      boss.B.onLaser(boss, best.h.part, dt, best.hx, y);
+    }
+  }
   for (const e of enemies) if (e.alive && !e.hidden && overlap(beam, e)) {
     if (e.hp) {                                    // armoured: the beam has to wear the shell down
       e.hp -= dt; e.hurt = 0.08;
@@ -1424,6 +1440,378 @@ function updateCave(dt) {
   }
 }
 
+// ---------------------------------------------------------------------
+// BOSSES – fought in their own arena after the tally of levels 3, 6 and 10
+// Each boss type supplies: name, tagline, arena map, powerSeconds, create(), update(b, dt),
+// hitboxes(b) [{x,y,w,h,part}], touches(b, player), onLaser(b, part, dt, x, y),
+// onBlast(b, part, cx, cy), center(b), respawn(b), drawHD(g, b), draw(b).
+// ---------------------------------------------------------------------
+const BOSS_AFTER = { 2: 'wyrm', 5: 'brood', 9: 'golem' };   // level index → the boss fought after it
+const BOSS_BONUS = 5000;
+const BOSSES = {};
+
+function enterBoss(kind) {
+  const B = BOSSES[kind];
+  if (!B) { nextLevel(); return; }                  // not built yet: carry straight on
+  const def = Object.assign({}, LEVELS[levelIndex], { name: B.name, map: B.arena, ores: [], extras: [], secret: null, powerSeconds: B.powerSeconds });
+  cave = null; dynamite = null;
+  const start = loadDef(def);
+  nuggets = []; drips = []; ripples = []; bossShots = [];
+  boss = Object.assign({ kind, B, hp: 100, maxHp: 100, hurt: 0, dying: 0, done: 0, gone: false, t: 0 }, B.create());
+  power = 100; dynamiteLeft = DYNAMITE_PER_LIFE;
+  state = 'playing'; spawnPlayer(start); fadeA = 1; bossBannerT = 3.2; roomKey = '';
+  noiseBurst(1.2, 0.18); tone(70, 1.6, 'sawtooth', 0.08, 45);
+  [196, 185, 175, 147].forEach((f, i) => tone(f, 0.35, 'square', 0.05, 0, 0.5 + i * 0.3));
+}
+function hurtBoss(b, amt) {
+  if (b.dying || b.gone) return;
+  b.hp = Math.max(0, b.hp - amt); b.hurt = 0.12;
+  if (b.hp <= 0) {                                   // down it goes
+    b.dying = 2.6; bossShots = [];
+    noiseBurst(1.0, 0.3); tone(220, 2.2, 'sawtooth', 0.09, 40);
+  }
+}
+function updateBoss(dt) {
+  const b = boss, p = player;
+  b.t += dt; b.hurt = Math.max(0, b.hurt - dt);
+  if (b.gone) {                                      // beaten: grab the gold, then onwards
+    b.done -= dt;
+    if (b.done <= 0) { boss = null; bossShots = []; fadeA = 1; nextLevel(); }
+    return;
+  }
+  if (b.dying > 0) {                                 // a string of blasts across its body, then the big one
+    b.dying -= dt; shake = Math.max(shake, 0.35);
+    if (Math.random() < 0.18) { const c = b.B.center(b); const x = c.x + rnd(-22, 22), y = c.y + rnd(-18, 18);
+      burst(x, y, '#ffe060', 10); smokePuffs(x, y, 2, 6); noiseBurst(0.25, 0.12); }
+    if (b.dying <= 0) bossPayout(b);
+    return;
+  }
+  b.B.update(b, dt);
+  for (const q of bossShots) {                       // rocks, magma blobs, web…
+    q.life -= dt; q.vy += (q.g || 0) * dt; q.x += q.vx * dt; q.y += q.vy * dt; q.spin = (q.spin || 0) + dt * 8;
+    if (pointSolid(q.x, q.y + q.r * 0.6) || q.life <= 0) { q.life = 0; if (b.B.shotHit) b.B.shotHit(b, q); else burst(q.x, q.y, '#a08060', 5, 40); continue; }
+    if (p.invuln <= 0 && overlap({ x: q.x - q.r, y: q.y - q.r, w: q.r * 2, h: q.r * 2 }, p)) { q.life = 0; killPlayer(); }
+  }
+  bossShots = bossShots.filter(q => q.life > 0);
+  if (state === 'playing' && p.invuln <= 0 && b.B.touches(b, p)) killPlayer();
+}
+function bossPayout(b) {                             // the boss bursts – and so does its hoard
+  const c = b.B.center(b);
+  spawnExplosion(c.x, c.y); shake = 0.8; flash = 0.2;
+  noiseBurst(1.6, 0.5); tone(60, 1.6, 'sawtooth', 0.14, 25);
+  b.gone = true; b.done = 9;
+  addScore(BOSS_BONUS);
+  addP({ type: 'text', x: c.x, y: c.y - 24, vy: -10, life: 3, text: 'BOSS DEFEATED!  +' + BOSS_BONUS, color: '#80ff80' });
+  const kinds = [...Array(22).fill('g'), ...Array(14).fill('c'), b.kind === 'golem' ? 'r' : 'e'];
+  for (const k of kinds) {
+    const ore = ORE[k], a = rnd(-PI * 0.95, -PI * 0.05), sp = rnd(90, 230);
+    nuggets.push({ kind: k, x: c.x - 2, y: c.y - 2, w: ore.gem ? 7 : 5, h: ore.gem ? 6 : 4, vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+                   age: 0, life: 40, spin: rnd(6), onGround: false });
+  }
+  [523, 659, 784, 1047, 784, 1047, 1319].forEach((f, i) => tone(f, 0.16, 'square', 0.05, 0, 0.3 + i * 0.11));
+}
+function bossShoot(x, y, tx, ty, T, g, kind, r) {    // lob something so it lands on (tx, ty) after T seconds
+  bossShots.push({ x, y, vx: (tx - x) / T, vy: (ty - y) / T - 0.5 * g * T, g, kind, r, life: 4 });
+}
+
+// Boss health bar, name and banners (screen coordinates, both graphics modes)
+function drawBossOverlay() {
+  if (!boss) return;
+  const b = boss, W = 150, x = VIEW_W / 2 - W / 2, y = 5;
+  if (!b.gone) {
+    ctx.globalAlpha = 0.75; rect(x - 4, y - 2, W + 8, 14, '#000'); ctx.globalAlpha = 1;
+    text(b.B.name, VIEW_W / 2, y - 1, b.hurt > 0 ? '#ffffff' : '#ffb080', 6, 'center');
+    rect(x, y + 6, W, 4, '#401010');
+    rect(x, y + 6, W * b.hp / b.maxHp, 4, b.hurt > 0 ? '#ffffff' : b.hp < 34 ? '#ff4030' : '#ff8030');
+    rect(x, y + 6, W * b.hp / b.maxHp, 1, 'rgba(255,255,255,0.35)');
+  } else {
+    ctx.globalAlpha = 0.75; rect(VIEW_W / 2 - 95, 4, 190, 20, '#000'); ctx.globalAlpha = 1;
+    text('BOSS DEFEATED!', VIEW_W / 2, 6, '#80ff80', 8, 'center');
+    text('grab the gold  ·  onwards in ' + Math.ceil(b.done), VIEW_W / 2, 16, '#f0e0c0', 6, 'center');
+  }
+  if (bossBannerT > 0 && !b.gone) {
+    ctx.globalAlpha = Math.min(1, bossBannerT * 1.5);
+    ctx.fillStyle = 'rgba(0,0,0,0.72)'; ctx.fillRect(VIEW_W / 2 - 120, 66, 240, 30);
+    text('BOSS  ·  ' + b.B.name, VIEW_W / 2, 70, '#ff8060', 9, 'center');
+    text(b.B.tagline, VIEW_W / 2, 84, '#f0e0c0', 6, 'center');
+    ctx.globalAlpha = 1;
+  }
+}
+function drawBossHD(g) {
+  if (!boss) return;
+  if (!boss.gone) boss.B.drawHD(g, boss);
+  for (const q of bossShots) (boss.B.drawShotHD || drawRockShotHD)(g, q);
+}
+function drawBoss() {
+  if (!boss) return;
+  if (!boss.gone) boss.B.draw(boss);
+  for (const q of bossShots) rect(q.x - q.r, q.y - q.r, q.r * 2, q.r * 2, q.kind === 'magma' ? '#ff7020' : q.kind === 'web' ? '#e0e0e0' : '#8a7a68');
+}
+function drawRockShotHD(g, q) {
+  g.save(); g.translate(q.x, q.y); g.rotate(q.spin || 0);
+  const gr = g.createRadialGradient(-q.r * 0.3, -q.r * 0.3, 0.2, 0, 0, q.r * 1.2);
+  gr.addColorStop(0, '#b0a090'); gr.addColorStop(1, '#3a3028');
+  g.fillStyle = gr; g.beginPath(); g.moveTo(-q.r, -q.r * 0.3); g.lineTo(-q.r * 0.2, -q.r); g.lineTo(q.r, -q.r * 0.4); g.lineTo(q.r * 0.7, q.r * 0.8); g.lineTo(-q.r * 0.6, q.r); g.closePath(); g.fill();
+  g.restore();
+}
+
+// =====================================================================
+// BOSS 1 – THE ROCK WYRM
+// A great armoured worm that tunnels through the arena walls. It bursts out of one hole
+// and dives into another; every few passes it rears up out of the floor and spits rocks.
+// Its stone plates shrug off the laser – but dynamite dropped beside it while it's out of
+// the floor cracks them and knocks it senseless, and then the laser can burn its head.
+// =====================================================================
+const WYRM = { segs: 15, gap: 7.5, head: 10 };
+const WH = {                                          // its burrow holes (head positions just inside the rock)
+  LF: { x: -14, y: 144 }, RF: { x: 334, y: 144 }, LH: { x: -14, y: 52 }, RH: { x: 334, y: 52 }, FL: { x: 160, y: 196 },
+};
+const WYRM_LUNGES = [                                // from hole → to hole, through a control point
+  ['LF', 'RF', 160, 150], ['RF', 'LF', 160, 150],     // a low sweep along the floor – get up high!
+  ['LH', 'RF', 210, 30], ['RH', 'LF', 110, 30],       // a dive from a high hole down to the far floor hole
+  ['LF', 'RH', 110, 160], ['RF', 'LH', 210, 160],     // a rising rush up to the far high hole
+  ['FL', 'LH', 200, -40], ['FL', 'RH', 120, -40],     // a leap out of the floor and over
+];
+const bez = (a, c, b, t) => { const u = 1 - t; return { x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y }; };
+function wyrmSeed(b, x, y, dx, dy) {                 // lay the body out behind the head, back into the rock
+  const d = Math.hypot(dx, dy) || 1; b.trail = [];
+  for (let k = WYRM.segs * WYRM.gap + 20; k >= 0; k -= 2) b.trail.push({ x: x - dx / d * k, y: y - dy / d * k });
+  b.hx = x; b.hy = y;
+}
+function wyrmMoveHead(b, x, y) {
+  b.dir = Math.atan2(y - b.hy, x - b.hx) || b.dir; b.hx = x; b.hy = y;
+  const last = b.trail[b.trail.length - 1];
+  if (!last || Math.hypot(x - last.x, y - last.y) >= 1) b.trail.push({ x, y });
+  if (b.trail.length > 600) b.trail.splice(0, b.trail.length - 600);
+}
+function wyrmSegments(b) {                            // body segments, head first, spaced along the trail
+  const out = [{ x: b.hx, y: b.hy }]; let need = WYRM.gap, acc = 0;
+  for (let i = b.trail.length - 1; i > 0 && out.length < WYRM.segs; i--) {
+    const a = b.trail[i], c = b.trail[i - 1], d = Math.hypot(a.x - c.x, a.y - c.y);
+    acc += d;
+    while (acc >= need && out.length < WYRM.segs) { const k = (acc - need) / (d || 1); out.push({ x: c.x + (a.x - c.x) * k, y: c.y + (a.y - c.y) * k }); need += WYRM.gap; }
+  }
+  return out;
+}
+const inArena = (x, y, m = 0) => x > 16 - m && x < 304 + m && y > 16 - m && y < 160 + m;
+const wyrmSpeed = b => 1 + (1 - b.hp / b.maxHp) * 0.75;
+
+BOSSES.wyrm = {
+  name: 'THE ROCK WYRM', tagline: 'drop dynamite by it when it rears up – then use the laser!', powerSeconds: 160,
+  arena: ['####################',
+          '#..................#',
+          '#..................#',
+          '#..................#',
+          '#..................#',
+          '####............####',
+          '#..................#',
+          '#..................#',
+          '#..................#',
+          '#...P..............#',
+          '####################'],
+  create() {
+    const b = { mode: 'wait', mt: 1.6, plan: 0, stun: 0, dir: 0, jaw: 0, rage: 0 };
+    wyrmSeed(b, WH.FL.x, WH.FL.y + 60, 0, -1);
+    return b;
+  },
+  respawn(b) { b.mode = 'wait'; b.mt = 2.2; b.stun = 0; wyrmSeed(b, WH.FL.x, WH.FL.y + 60, 0, -1); },
+  center(b) { return { x: b.hx, y: Math.min(b.hy, 150) }; },
+  update(b, dt) {
+    const sp = wyrmSpeed(b);
+    b.jaw += dt * (b.mode === 'peek' ? 7 : 12);
+    b.mt -= dt;
+    if (b.mode === 'wait') {                           // underground: pick what to do next
+      if (b.mt <= 0) {
+        const peekNow = b.plan % 3 === 2; b.plan++;
+        if (peekNow) { b.next = { kind: 'peek' }; b.from = WH.FL; }
+        else {
+          const L = WYRM_LUNGES[Math.floor(rnd(WYRM_LUNGES.length))];
+          b.next = { kind: 'lunge', a: WH[L[0]], b: WH[L[1]], c: { x: L[2], y: L[3] } }; b.from = WH[L[0]];
+        }
+        b.mode = 'tele'; b.mt = 1.1 / Math.sqrt(sp);
+        noiseBurst(0.9, 0.12); tone(48, 1.0, 'sawtooth', 0.06, 38);
+      }
+    } else if (b.mode === 'tele') {                    // rumbling, dust and two eyes in the dark: it's coming out HERE
+      const f = b.from, fx = Math.max(20, Math.min(300, f.x)), fy = Math.min(156, f.y);
+      if (Math.random() < 0.6) addP({ type: 'dust', x: fx + rnd(-8, 8), y: fy + rnd(-10, 6), vx: rnd(-30, 30), vy: rnd(-40, 10), life: rnd(0.5, 1), size: rnd(0.6, 1.4), grow: rnd(2, 5) });
+      shake = Math.max(shake, 0.08);
+      if (b.mt <= 0) {
+        if (b.next.kind === 'lunge') {
+          const n = b.next; b.mode = 'lunge'; b.lt = 0; b.dur = 1.75 / sp; b.path = n;
+          const s0 = bez(n.a, n.c, n.b, 0), s1 = bez(n.a, n.c, n.b, 0.02); wyrmSeed(b, s0.x, s0.y, s1.x - s0.x, s1.y - s0.y);
+        } else { b.mode = 'peek'; b.lt = 0; b.spits = 0; wyrmSeed(b, WH.FL.x, WH.FL.y, 0, -1); }
+        tone(140, 0.5, 'sawtooth', 0.09, 60); noiseBurst(0.5, 0.2); shake = 0.3;
+        const f2 = b.mode === 'peek' ? { x: 160, y: 160 } : { x: Math.max(18, Math.min(302, b.from.x)), y: b.from.y };
+        debris(f2.x, f2.y, level.def.rock, 8, f2.x + (f2.x < 160 ? -20 : f2.x > 160 ? 20 : 0), f2.y + (b.mode === 'peek' ? 20 : 0));
+      }
+    } else if (b.mode === 'lunge') {                   // racing along its curve, and on into the far hole
+      b.lt += dt / b.dur;
+      const n = b.path; let q;
+      if (b.lt <= 1) q = bez(n.a, n.c, n.b, b.lt);
+      else { const e0 = bez(n.a, n.c, n.b, 0.98), e1 = n.b, k = (b.lt - 1) * 8; q = { x: e1.x + (e1.x - e0.x) * k * 4, y: e1.y + (e1.y - e0.y) * k * 4 }; }
+      wyrmMoveHead(b, q.x, q.y);
+      if (b.lt > 1 && b.lt < 1.03) { const ex = Math.max(18, Math.min(302, n.b.x)); debris(ex, Math.min(156, n.b.y), level.def.rock, 6); noiseBurst(0.3, 0.12); }
+      if (b.lt >= 1.35) { b.mode = 'wait'; b.mt = rnd(0.5, 1.1) / sp; }
+    } else if (b.mode === 'peek') {                    // reared up out of the floor, swaying and spitting rocks
+      b.lt += dt;
+      const up = Math.min(1, b.lt / 0.5), down = b.lt > 3.6 ? Math.min(1, (b.lt - 3.6) / 0.5) : 0;
+      const sway = Math.sin(b.lt * 2.2) * 9 * up;
+      wyrmMoveHead(b, 160 + sway, 196 - (196 - 124) * up * (1 - down));
+      const spitAt = [1.0, 1.9, 2.8];
+      if (b.spits < spitAt.length && b.lt > spitAt[b.spits] / Math.min(1.4, sp)) {
+        b.spits++;
+        const tx = player.x + PW / 2 + player.vx * 0.5, ty = player.y + PH - 2;
+        bossShoot(b.hx, b.hy - 6, tx, ty, 0.85, 340, 'rock', 2.6);
+        if (sp > 1.4) bossShoot(b.hx, b.hy - 6, tx + rnd(-30, 30), ty, 1.0, 340, 'rock', 2.2);
+        tone(320, 0.12, 'sawtooth', 0.07, 160); b.jaw = 0;
+      }
+      if (b.lt >= 4.1) { b.mode = 'wait'; b.mt = rnd(0.8, 1.4) / sp; }
+    } else if (b.mode === 'stun') {                    // knocked flat beside its hole, plates cracked open
+      b.stun -= dt;
+      const k = Math.min(1, (3.4 - b.stun) / 0.4);
+      wyrmMoveHead(b, 160 + b.flop * 26 * k, 124 + (148 - 124) * k);
+      if (Math.random() < 0.25) addP({ type: 'ember', x: b.hx + rnd(-8, 8), y: b.hy + rnd(-6, 6), vx: rnd(-8, 8), vy: rnd(-20, -5), life: rnd(0.4, 0.9), color: '#ff9040', size: 0.6 });
+      if (b.stun <= 0) {                               // furious, it dives back down
+        b.mode = 'wait'; b.mt = 1.0; b.rage = 1;
+        tone(110, 0.8, 'sawtooth', 0.1, 50); noiseBurst(0.6, 0.2);
+        wyrmSeed(b, WH.FL.x, WH.FL.y + 60, 0, -1);
+      }
+    }
+    b.rage = Math.max(0, b.rage - dt * 0.5);
+  },
+  hitboxes(b) {
+    if (b.mode === 'wait' || b.mode === 'tele') return [];
+    const out = [{ x: b.hx - WYRM.head, y: b.hy - WYRM.head + 1, w: WYRM.head * 2, h: WYRM.head * 2 - 2, part: 'head' }];
+    if (b.mode !== 'stun') for (const s of wyrmSegments(b).slice(1)) if (inArena(s.x, s.y, -4)) out.push({ x: s.x - 6, y: s.y - 6, w: 12, h: 12, part: 'body' });
+    return out.filter(h => inArena(h.x + h.w / 2, h.y + h.h / 2, 6));
+  },
+  touches(b, p) {
+    if (b.mode === 'stun') return false;              // out cold: safe to walk up to
+    for (const h of this.hitboxes(b)) if (overlap({ x: h.x + 2, y: h.y + 2, w: h.w - 4, h: h.h - 4 }, p)) return true;
+    return false;
+  },
+  onLaser(b, part, dt, x, y) {
+    if (part === 'head' && b.mode === 'stun') {        // the soft flesh under the cracked plates
+      hurtBoss(b, 9 * dt);
+      if (Math.random() < 0.6) addP({ type: 'spark', x, y, vx: rnd(-60, 60), vy: rnd(-90, -10), life: rnd(0.2, 0.4), color: '#ff7040', size: 1 });
+      if (Math.random() < 0.08) tone(rnd(150, 220), 0.08, 'sawtooth', 0.04);
+    } else {                                           // stone plates: sparks and a clink, barely a scratch
+      hurtBoss(b, 0.8 * dt);
+      if (Math.random() < 0.5) addP({ type: 'spark', x, y, vx: rnd(-60, 60) - player.facing * 50, vy: rnd(-90, 0), life: rnd(0.1, 0.3), color: '#ffe0a0', size: 0.8 });
+      if (Math.random() < 0.12) tone(rnd(2200, 2800), 0.03, 'square', 0.02);
+    }
+  },
+  onBlast(b, part, cx, cy) {
+    if (b.mode === 'peek' && part === 'head') {        // plates crack – it's stunned
+      hurtBoss(b, 10); if (b.dying) return;
+      b.mode = 'stun'; b.stun = 3.4; b.flop = cx < b.hx ? 1 : -1;
+      tone(90, 0.9, 'sawtooth', 0.12, 40); noiseBurst(0.5, 0.25);
+      debris(b.hx, b.hy, '#6a5a48', 10, cx, cy);
+      addP({ type: 'text', x: b.hx, y: b.hy - 22, vy: -12, life: 1.4, text: 'STUNNED!', color: '#ffd060' });
+    } else if (b.mode !== 'stun') hurtBoss(b, 4);     // a glancing blow
+  },
+  drawHD(g, b) { drawWyrmHD(g, b); },
+  draw(b) {                                          // classic: chunky stone segments
+    if (b.mode === 'wait') return;
+    if (b.mode === 'tele') { const f = b.from, fx = Math.max(18, Math.min(298, f.x)), fy = Math.min(150, f.y);
+      if (Math.floor(globalT * 6) % 2) { rect(fx - 4, fy - 2, 2, 2, '#ffb030'); rect(fx + 2, fy - 2, 2, 2, '#ffb030'); } return; }
+    const segs = wyrmSegments(b);
+    for (let i = segs.length - 1; i >= 1; i--) { const s = segs[i]; if (!inArena(s.x, s.y, -2)) continue;
+      const r = 6 - i * 0.18; rect(s.x - r, s.y - r, r * 2, r * 2, i % 2 ? '#7a6a58' : '#6a5a48'); rect(s.x - r, s.y - r, r * 2, 2, '#9a8a78'); }
+    if (inArena(b.hx, b.hy, 4)) {
+      const hc = b.hurt > 0 ? '#ffffff' : b.mode === 'stun' ? '#c06030' : '#8a7a66';
+      rect(b.hx - 9, b.hy - 8, 18, 16, hc); rect(b.hx - 9, b.hy - 8, 18, 3, '#aa9a86');
+      const ex = Math.cos(b.dir) >= 0 ? 3 : -6;
+      rect(b.hx + ex, b.hy - 4, 3, 3, b.mode === 'stun' ? '#402010' : '#ffb030');
+    }
+  },
+};
+
+function drawWyrmHD(g, b) {
+  // the burrow holes, always there in the walls and floor
+  for (const k of ['LF', 'RF', 'LH', 'RH']) {
+    const h = WH[k], x = h.x < 0 ? 16 : 304, y = h.y, s = h.x < 0 ? 1 : -1;
+    const gr = g.createRadialGradient(x - s * 2, y, 1, x - s * 2, y, 13);
+    gr.addColorStop(0, '#000'); gr.addColorStop(0.7, 'rgba(0,0,0,0.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.beginPath(); g.ellipse(x - s * 1.5, y, 7, 12, 0, 0, PI * 2); g.fill();
+  }
+  { const gr = g.createRadialGradient(160, 161, 1, 160, 161, 18);
+    gr.addColorStop(0, '#000'); gr.addColorStop(0.75, 'rgba(0,0,0,0.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.beginPath(); g.ellipse(160, 160.5, 17, 4.5, 0, 0, PI * 2); g.fill(); }
+  if (b.mode === 'wait') return;
+  if (b.mode === 'tele') {                             // two amber eyes glinting in the dark of the hole
+    const f = b.from, fx = f.x < 0 ? 18 : f.x > 320 ? 302 : 160, fy = f.y > 170 ? 159 : f.y;
+    const a = 0.4 + 0.6 * Math.abs(Math.sin(globalT * 7));
+    g.globalCompositeOperation = 'lighter';
+    for (const dx of [-3, 3]) glow(g, fx + (f.y > 170 ? dx * 1.6 : 0), fy + (f.y > 170 ? 0 : dx), 3.5, `rgba(255,170,40,${a})`);
+    g.globalCompositeOperation = 'source-over';
+    return;
+  }
+  g.save();
+  g.beginPath(); g.rect(16, 0, 288, 160.5); g.clip();  // it's half in the rock: only show what's in the arena
+  const segs = wyrmSegments(b), stun = b.mode === 'stun';
+  for (let i = segs.length - 1; i >= 1; i--) {
+    const s = segs[i], nx = segs[i - 1], a = Math.atan2(nx.y - s.y, nx.x - s.x);
+    const r = 7.4 - i * 0.2;
+    g.save(); g.translate(s.x, s.y); g.rotate(a);
+    // belly: hot, glowing between the plates
+    g.fillStyle = '#7a2a08'; g.beginPath(); g.ellipse(0, r * 0.35, r * 0.95, r * 0.75, 0, 0, PI * 2); g.fill();
+    // armour plate: a rounded slab of banded stone
+    const pg = g.createLinearGradient(0, -r, 0, r);
+    pg.addColorStop(0, b.hurt > 0 ? '#ffffff' : '#a8967e'); pg.addColorStop(0.45, '#6e5e4a'); pg.addColorStop(1, '#2a2018');
+    g.fillStyle = pg; g.beginPath(); g.ellipse(0, -r * 0.08, r * 1.05, r * 0.92, 0, PI * 1.02, PI * 1.98); g.lineTo(r * 0.95, r * 0.2); g.quadraticCurveTo(0, r * 0.55, -r * 0.95, r * 0.2); g.closePath(); g.fill();
+    g.strokeStyle = 'rgba(20,12,6,0.6)'; g.lineWidth = 0.5;
+    g.beginPath(); g.moveTo(-r * 0.2, -r * 0.9); g.quadraticCurveTo(r * 0.1, 0, -r * 0.2, r * 0.3); g.stroke();   // seam between plates
+    g.fillStyle = 'rgba(255,240,210,0.22)'; g.beginPath(); g.ellipse(-r * 0.2, -r * 0.55, r * 0.55, r * 0.18, 0, 0, PI * 2); g.fill();
+    g.fillStyle = '#4a3e30'; g.beginPath(); g.moveTo(-r * 0.3, -r * 0.85); g.lineTo(0, -r * 1.35); g.lineTo(r * 0.3, -r * 0.85); g.fill();   // a stubby back spike
+    g.restore();
+  }
+  // the head
+  const face = Math.cos(b.dir) >= 0 ? 1 : -1;
+  g.save(); g.translate(b.hx, b.hy);
+  let rot = b.dir; if (face < 0) rot = b.dir - PI;
+  if (b.mode === 'peek') rot = (face > 0 ? -1 : 1) * 0.25 + Math.sin(b.lt * 2.2) * 0.12;
+  if (stun) rot = b.flop * 1.25;
+  g.rotate(rot); g.scale(face, 1);
+  const jaw = stun ? 0.5 : (b.mode === 'peek' ? 0.15 + 0.35 * Math.max(0, Math.sin(b.jaw)) : 0.25 + 0.2 * Math.sin(b.jaw));
+  // lower jaw with teeth
+  g.save(); g.translate(4, 2); g.rotate(jaw);
+  g.fillStyle = '#4a3a2c'; g.beginPath(); g.moveTo(-6, 0); g.lineTo(9, 1); g.lineTo(7, 4); g.lineTo(-5, 4.5); g.closePath(); g.fill();
+  g.fillStyle = '#e8dcc0'; for (let t = -3; t < 8; t += 2.6) { g.beginPath(); g.moveTo(t, 1); g.lineTo(t + 0.9, -1.4); g.lineTo(t + 1.8, 1.2); g.fill(); }
+  g.restore();
+  // mouth glow
+  g.globalCompositeOperation = 'lighter'; glow(g, 8, 2.5, 6 + jaw * 6, 'rgba(255,110,30,0.35)'); g.globalCompositeOperation = 'source-over';
+  // skull: wedge of plated stone
+  const hg = g.createLinearGradient(0, -10, 0, 6);
+  hg.addColorStop(0, b.hurt > 0 ? '#ffffff' : '#b8a68c'); hg.addColorStop(0.5, '#76644e'); hg.addColorStop(1, '#30261c');
+  g.fillStyle = hg;
+  g.beginPath(); g.moveTo(-10, 4); g.quadraticCurveTo(-11, -8, 0, -10); g.quadraticCurveTo(10, -10, 13, -2); g.lineTo(12, 2); g.lineTo(-2, 3.5); g.closePath(); g.fill();
+  // upper teeth
+  g.fillStyle = '#efe4cc'; for (let t = 1; t < 12; t += 2.6) { g.beginPath(); g.moveTo(t, 1.6); g.lineTo(t + 0.9, 4.2); g.lineTo(t + 1.8, 1.6); g.fill(); }
+  // plates and horns
+  g.strokeStyle = 'rgba(20,12,6,0.65)'; g.lineWidth = 0.55;
+  g.beginPath(); g.moveTo(-4, -9.5); g.quadraticCurveTo(-1, -3, -6, 3); g.moveTo(3, -10); g.quadraticCurveTo(5, -4, 2, 2); g.stroke();
+  g.fillStyle = '#4e4032'; g.beginPath(); g.moveTo(-6, -8); g.lineTo(-11, -15); g.lineTo(-2, -9.5); g.fill();
+  g.beginPath(); g.moveTo(-1, -9.8); g.lineTo(-4, -16.5); g.lineTo(3, -10); g.fill();
+  g.fillStyle = 'rgba(255,245,220,0.3)'; g.beginPath(); g.ellipse(-1, -7, 5, 1.4, -0.2, 0, PI * 2); g.fill();
+  // eye
+  if (stun) {
+    g.strokeStyle = '#2a1408'; g.lineWidth = 0.7; g.beginPath(); g.moveTo(4, -6.5); g.lineTo(7, -3.5); g.moveTo(7, -6.5); g.lineTo(4, -3.5); g.stroke();
+    // cracked plates glowing with the heat inside
+    g.strokeStyle = `rgba(255,${140 + 60 * Math.sin(globalT * 9)},40,0.95)`; g.lineWidth = 0.6;
+    g.beginPath(); g.moveTo(-8, -4); g.lineTo(-4, -2); g.lineTo(-5, 1); g.moveTo(0, -9); g.lineTo(1, -5); g.lineTo(-1, -3); g.lineTo(2, 0); g.stroke();
+    g.globalCompositeOperation = 'lighter'; glow(g, -2, -3, 10, 'rgba(255,120,30,0.35)'); g.globalCompositeOperation = 'source-over';
+  } else {
+    const ec = b.rage > 0 ? '255,60,40' : '255,180,50';
+    g.fillStyle = '#1a0e06'; g.beginPath(); g.ellipse(5.5, -5, 2.6, 2, 0.2, 0, PI * 2); g.fill();
+    g.fillStyle = `rgb(${ec})`; g.beginPath(); g.ellipse(5.8, -5, 1.6, 1.3, 0.2, 0, PI * 2); g.fill();
+    g.fillStyle = '#000'; g.fillRect(5.6, -6, 0.6, 2);
+    g.globalCompositeOperation = 'lighter'; glow(g, 5.8, -5, 4.5, `rgba(${ec},0.45)`); g.globalCompositeOperation = 'source-over';
+  }
+  g.restore();
+  g.restore();
+}
+
 // Destroy the whole connected breakable wall (flood fill), not just one tile.
 function destroyWall(c, r, ox, oy) {   // (ox, oy) = where the blast came from, if any
   const kind = tileAt(c, r); if (kind !== 'W' && kind !== 'H') return;   // a brick wall, or a hidden door
@@ -1462,6 +1850,10 @@ function explode() {
     if (ORE[tileAt(c, r)] && Math.hypot(c * TILE + 8 - cx, r * TILE + 8 - cy) <= BLAST_RADIUS) mineOre(c, r, cx, cy);
   for (const n of nuggets) { const d = Math.hypot(n.x - cx, n.y - cy) || 1; if (d < BLAST_RADIUS) { n.vx += (n.x - cx) / d * 120; n.vy -= 120; } }
   for (const e of enemies) if (e.alive) { const ec = center(e); if (Math.hypot(ec.x - cx, ec.y - cy) < BLAST_RADIUS + 6) killEnemy(e); }
+  if (boss && !boss.dying && !boss.gone) for (const h of boss.B.hitboxes(boss)) {   // first part in reach takes the blast
+    const dx = Math.max(h.x - cx, 0, cx - (h.x + h.w)), dy = Math.max(h.y - cy, 0, cy - (h.y + h.h));
+    if (Math.hypot(dx, dy) <= BLAST_RADIUS) { boss.B.onBlast(boss, h.part, cx, cy); break; }
+  }
   blasting = false;
   const pc = center(player);
   if (Math.hypot(pc.x - cx, pc.y - cy) < BLAST_SELF) killPlayer();
@@ -1555,6 +1947,7 @@ function updateDying(dt) {
   lives--;
   power = 100; dynamiteLeft = DYNAMITE_PER_LIFE;
   spawnPlayer(checkpoint);
+  if (boss) { bossShots = []; if (boss.B.respawn) boss.B.respawn(boss); }   // the boss backs off for a moment
   state = 'playing';
 }
 
@@ -1584,11 +1977,16 @@ function updateLevelDone(dt) {
   } else {
     stateTimer -= dt;
     if (stateTimer <= 0) {
-      levelIndex++;
-      if (levelIndex >= LEVELS.length) { state = 'win'; stateTimer = 1; saveHi(); }
-      else beginLevel();
+      if (BOSS_AFTER[levelIndex]) enterBoss(BOSS_AFTER[levelIndex]);   // a boss guards the way on
+      else nextLevel();
     }
   }
+}
+
+function nextLevel() {
+  levelIndex++;
+  if (levelIndex >= LEVELS.length) { state = 'win'; stateTimer = 1; saveHi(); }
+  else beginLevel();
 }
 
 function saveHi() {
@@ -1636,8 +2034,10 @@ function step(dt) {
   if (pressed.tex) TEX.on = !TEX.on;
   if (pressed.crt) { CRT.on = !CRT.on; applyGfxMode(); }
   if (jumpToLevel !== null) { const n = jumpToLevel; jumpToLevel = null; startGame(n); }
+  if (jumpToBoss !== null) { const k = jumpToBoss; jumpToBoss = null; startGame(+Object.keys(BOSS_AFTER).find(i => BOSS_AFTER[i] === k)); enterBoss(k); }
   if (levelBannerT > 0 && state === 'playing' && !paused) levelBannerT -= dt;
   if (caveBannerT > 0 && !paused) caveBannerT -= dt;
+  if (bossBannerT > 0 && !paused && state === 'playing') bossBannerT -= dt;
   if (fadeA > 0) fadeA = Math.max(0, fadeA - dt * 2.2);
   if (state === 'title') {
     if (pressed.start || pressed.fire) startGame();
@@ -2383,6 +2783,7 @@ function drawSecretDoorHD(g) {
 
 // Treasure cavern countdown + gold carried (screen coordinates, both modes)
 function drawCaveOverlay() {
+  drawBossOverlay();
   if (cave) {
     const t = Math.max(0, cave.t), urgent = t < 5, blink = urgent && Math.floor(globalT * 6) % 2;
     ctx.globalAlpha = 0.72; rect(VIEW_W / 2 - 64, 3, 128, 13, '#000'); ctx.globalAlpha = 1;
@@ -3017,7 +3418,7 @@ function drawWorldHD() {
   drawFleckTwinkleHD(g);
   drawOreSparkleHD(g);
   drawSecretDoorHD(g);
-  drawLanternsHD(g); drawMinerHD(g); drawEnemiesHD(g); drawDynamiteHD(g);
+  drawLanternsHD(g); drawMinerHD(g); drawEnemiesHD(g); drawBossHD(g); drawDynamiteHD(g);
   drawNuggetsHD(g);
   drawPlayerHD(g);
   drawParticlesHD(g);
@@ -3208,7 +3609,7 @@ function render() {
     ctx.beginPath(); ctx.rect(0, 0, VIEW_W, VIEW_H); ctx.clip();
     ctx.translate(-roomX * VIEW_W + sx, -roomY * VIEW_H + sy);     // camera = current room (+ shake)
     if (HD) drawWorldHD();
-    else { drawTiles(); drawSecretDoor(); drawLanterns(); drawMiner(); drawEnemies(); drawDynamite(); drawNuggets(); drawPlayer(); drawParticles(); drawTextParticles(); }
+    else { drawTiles(); drawSecretDoor(); drawLanterns(); drawMiner(); drawEnemies(); drawBoss(); drawDynamite(); drawNuggets(); drawPlayer(); drawParticles(); drawTextParticles(); }
     ctx.restore();
     if (flash > 0) { ctx.globalAlpha = HD ? 0.55 * flash / 0.12 : 0.85; rect(0, 0, VIEW_W, VIEW_H, '#fff8e0'); ctx.globalAlpha = 1; }
     if (HD) {   // gentle vignette
@@ -3219,7 +3620,7 @@ function render() {
     drawCaveOverlay();
     HD ? drawHUDHD() : drawHUD();
     if (paused) centerBanner([['PAUSED', '#f0d030'], ['press P to continue']]);
-    else if (state === 'playing' && levelBannerT > 0 && !cave) {   // level name at the start of each level
+    else if (state === 'playing' && levelBannerT > 0 && !cave && !boss) {   // level name at the start of each level
       ctx.globalAlpha = Math.min(1, levelBannerT * 1.5);
       const t = 'LEVEL ' + (levelIndex + 1) + (LEVELS[levelIndex].name ? '  ·  ' + LEVELS[levelIndex].name : '');
       ctx.fillStyle = 'rgba(0,0,0,0.7)'; ctx.fillRect(VIEW_W / 2 - 110, 10, 220, 16);
@@ -3369,6 +3770,13 @@ const sliderSyncs = [];
     b.addEventListener('click', () => { ensureAudio(); requestLevel(i); canvas.focus(); });
     lb.appendChild(b);
   });
+  for (const [k, label] of [['wyrm', 'Boss 1'], ['brood', 'Boss 2'], ['golem', 'Boss 3']]) {   // jump straight to a boss
+    const b = document.createElement('button');
+    b.textContent = label; b.title = 'Fight ' + (BOSSES[k] ? BOSSES[k].name : k);
+    b.style.margin = '3px 3px 0 0';
+    b.addEventListener('click', () => { if (!BOSSES[k]) return; ensureAudio(); jumpToBoss = k; paused = false; canvas.focus(); });
+    lb.appendChild(b);
+  }
   const box = document.getElementById('sliders');
   for (const item of SLIDERS) {
     if (typeof item === 'string') { const h = document.createElement('h4'); h.textContent = item; box.appendChild(h); continue; }

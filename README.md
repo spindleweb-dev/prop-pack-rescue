@@ -32,6 +32,11 @@ JavaScript + HTML Canvas as a learning project. All code and graphics are origin
 - A hidden door in every level: a faint doorway-shaped seam in the rock with a glint running
   round it. Burn or blast it open to drop into a treasure cavern full of gold trails and a gem –
   grab what you can and get back out before the 20-second cave-in, or the gold is buried
+- Boss fights after levels 3, 6 and 10, each in its own arena with a health bar:
+  - **The Rock Wyrm** (after level 3) – an armoured worm that bursts out of burrow holes, sweeps
+    the floor and rears up spitting rocks. Drop dynamite beside it when it rears up to crack its
+    plates and stun it, then burn its head with the laser.
+  Beaten bosses burst into a shower of gold. (Test buttons "Boss 1–3" in the tuning panel.)
 - Creatures: bats, spiders, moths, wall snakes (lunge out of holes; only hittable when out) and
   armoured scorpions (need a sustained laser burst or dynamite)
 - Recorded sound effects with a compressor/limiter mix bus
