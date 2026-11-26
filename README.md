@@ -39,6 +39,10 @@ JavaScript + HTML Canvas as a learning project. All code and graphics are origin
   - **The Broodmother** (after level 6) – a huge spider in a web across the roof. While the lanterns
     burn she stays in her web (the silk soaks up the laser) and lowers spiderlings. Knock the
     lanterns out and she hunts you – drops on her thread to strike – and that's your chance.
+  - **The Magma Golem** (the finale, after level 10) – a giant of cooling rock in a lava lake. It
+    hurls molten blobs, then has to cool: only while its crust is dark can the laser burn the core
+    in its chest. Every third round it slams the lake and the lava floods the low ground. Dynamite
+    from the stepping stones knocks it reeling.
   Beaten bosses burst into a shower of gold. (Test buttons "Boss 1–3" in the tuning panel.)
 - Creatures: bats, spiders, moths, wall snakes (lunge out of holes; only hittable when out) and
   armoured scorpions (need a sustained laser burst or dynamite)
