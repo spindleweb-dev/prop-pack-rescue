@@ -1564,42 +1564,82 @@ function drawRockShotHD(g, q) {
 // Its stone plates shrug off the laser – but dynamite dropped beside it while it's out of
 // the floor cracks them and knocks it senseless, and then the laser can burn its head.
 // =====================================================================
-const WYRM = { segs: 15, gap: 7.5, head: 10 };
-const WH = {                                          // its burrow holes (head positions just inside the rock)
-  LF: { x: -14, y: 144 }, RF: { x: 334, y: 144 }, LH: { x: -14, y: 52 }, RH: { x: 334, y: 52 }, FL: { x: 160, y: 196 },
+const WYRM = { len: 136, head: 9.5, speed: 128, weave: 5 };   // body length (px), head radius, travel speed (px/s), side-to-side weave
+// Burrow holes: tunnels cut right through the wall tiles (and one through the floor).
+// `out` points from the tunnel into the arena; the mouth is where tunnel meets arena.
+const WH = {
+  LF: { x: 16, y: 142, out: [1, 0] },  RF: { x: 304, y: 142, out: [-1, 0] },
+  LH: { x: 16, y: 54,  out: [1, 0] },  RH: { x: 304, y: 54,  out: [-1, 0] },
+  FL: { x: 160, y: 160, out: [0, -1] },
 };
-const WYRM_LUNGES = [                                // from hole → to hole, through a control point
+const WYRM_LUNGES = [                                // out of one tunnel, across through a control point, into another
   ['LF', 'RF', 160, 150], ['RF', 'LF', 160, 150],     // a low sweep along the floor – get up high!
-  ['LH', 'RF', 210, 30], ['RH', 'LF', 110, 30],       // a dive from a high hole down to the far floor hole
-  ['LF', 'RH', 110, 160], ['RF', 'LH', 210, 160],     // a rising rush up to the far high hole
-  ['FL', 'LH', 200, -40], ['FL', 'RH', 120, -40],     // a leap out of the floor and over
+  ['LH', 'RF', 205, 40], ['RH', 'LF', 115, 40],       // a dive from a high tunnel down to the far floor tunnel
+  ['LF', 'RH', 115, 160], ['RF', 'LH', 205, 160],     // a rising rush up to the far high tunnel
+  ['LH', 'RH', 160, 125], ['RH', 'LH', 160, 125],     // a swoop down through the middle and back up
+  ['FL', 'LH', 190, -20], ['FL', 'RH', 130, -20],     // a leap out of the floor and over
 ];
 const bez = (a, c, b, t) => { const u = 1 - t; return { x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y }; };
-function wyrmSeed(b, x, y, dx, dy) {                 // lay the body out behind the head, back into the rock
-  const d = Math.hypot(dx, dy) || 1; b.trail = [];
-  for (let k = WYRM.segs * WYRM.gap + 20; k >= 0; k -= 2) b.trail.push({ x: x - dx / d * k, y: y - dy / d * k });
-  b.hx = x; b.hy = y;
+const cub = (a, b2, c, d, t) => { const u = 1 - t; return { x: u*u*u*a.x + 3*u*u*t*b2.x + 3*u*t*t*c.x + t*t*t*d.x, y: u*u*u*a.y + 3*u*u*t*b2.y + 3*u*t*t*c.y + t*t*t*d.y }; };
+const lerpAng = (a, b, k) => { let d = ((b - a + PI) % (2 * PI) + 2 * PI) % (2 * PI) - PI; return a + d * k; };
+
+// A lunge path: deep in the first tunnel → straight out of its mouth → curve across → straight into the far tunnel.
+function wyrmPath(fromK, toK, cx, cy) {
+  const A = WH[fromK], B = WH[toK], pts = [];
+  const add = (x, y) => { const l = pts[pts.length - 1]; if (!l || Math.hypot(x - l.x, y - l.y) > 0.5) pts.push({ x, y }); };
+  const line = (p, q) => { const n = Math.max(1, Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 3)); for (let i = 0; i <= n; i++) add(p.x + (q.x - p.x) * i / n, p.y + (q.y - p.y) * i / n); };
+  const Ai = { x: A.x - A.out[0] * 190, y: A.y - A.out[1] * 190 }, Am = { x: A.x, y: A.y }, Aa = { x: A.x + A.out[0] * 16, y: A.y + A.out[1] * 16 };
+  const Bi = { x: B.x - B.out[0] * 190, y: B.y - B.out[1] * 190 }, Bm = { x: B.x, y: B.y }, Ba = { x: B.x + B.out[0] * 16, y: B.y + B.out[1] * 16 };
+  line(Ai, Am); line(Am, Aa);
+  const dA = pathLen(pts) - 16;
+  for (let i = 1; i <= 50; i++) { const q = bez(Aa, { x: cx, y: cy }, Ba, i / 50); add(q.x, q.y); }
+  line(Ba, Bm);
+  const dB = pathLen(pts);
+  line(Bm, Bi);
+  const cum = [0]; for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  return { pts, cum, dA, dB, total: cum[cum.length - 1], k: 0, to: toK };
 }
-function wyrmMoveHead(b, x, y) {
-  b.dir = Math.atan2(y - b.hy, x - b.hx) || b.dir; b.hx = x; b.hy = y;
-  const last = b.trail[b.trail.length - 1];
-  if (!last || Math.hypot(x - last.x, y - last.y) >= 1) b.trail.push({ x, y });
-  if (b.trail.length > 600) b.trail.splice(0, b.trail.length - 600);
+function pathLen(pts) { let l = 0; for (let i = 1; i < pts.length; i++) l += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); return l; }
+function pathAt(P, d) {                                // point + direction at distance d along a path
+  d = Math.max(0, Math.min(P.total, d));
+  let i = Math.max(1, Math.min(P.k, P.pts.length - 1));
+  while (i < P.pts.length - 1 && P.cum[i] < d) i++;
+  while (i > 1 && P.cum[i - 1] > d) i--;
+  P.k = i;
+  const a = P.pts[i - 1], c = P.pts[i], f = (d - P.cum[i - 1]) / ((P.cum[i] - P.cum[i - 1]) || 1);
+  const dx = c.x - a.x, dy = c.y - a.y, l = Math.hypot(dx, dy) || 1;
+  return { x: a.x + dx * f, y: a.y + dy * f, tx: dx / l, ty: dy / l };
 }
-function wyrmSegments(b) {                            // body segments, head first, spaced along the trail
-  const out = [{ x: b.hx, y: b.hy }]; let need = WYRM.gap, acc = 0;
-  for (let i = b.trail.length - 1; i > 0 && out.length < WYRM.segs; i--) {
-    const a = b.trail[i], c = b.trail[i - 1], d = Math.hypot(a.x - c.x, a.y - c.y);
-    acc += d;
-    while (acc >= need && out.length < WYRM.segs) { const k = (acc - need) / (d || 1); out.push({ x: c.x + (a.x - c.x) * k, y: c.y + (a.y - c.y) * k }); need += WYRM.gap; }
+// The body: either following the trail the head has taken (racing through the arena), or
+// shaped as a neck rising out of the floor tunnel (rearing up, knocked flat, sinking back).
+function wyrmSpine(b) {
+  const out = [{ x: b.hx, y: b.hy, s: 0 }];
+  if (b.shape === 'trail') {
+    let need = 3, acc = 0;
+    for (let i = b.trail.length - 1; i > 0 && need <= WYRM.len; i--) {
+      const p0 = b.trail[i], p1 = b.trail[i - 1], d = Math.hypot(p0.x - p1.x, p0.y - p1.y);
+      while (acc + d >= need && need <= WYRM.len) { const k = (need - acc) / (d || 1); out.push({ x: p0.x + (p1.x - p0.x) * k, y: p0.y + (p1.y - p0.y) * k, s: need }); need += 3; }
+      acc += d;
+    }
+  } else {                                           // neck: from deep in the floor tunnel, up through its mouth, to the head
+    const P0 = { x: 160, y: 300 }, P1 = { x: 160, y: 182 }, P3 = { x: b.hx, y: b.hy };
+    const P2 = { x: 160 + (b.hx - 160) * 0.15 - (b.lean || 0), y: Math.min(b.hy + 30, 168) };
+    const pts = []; for (let i = 0; i <= 60; i++) pts.push(cub(P0, P1, P2, P3, i / 60));
+    let acc = 0, need = 3;
+    for (let i = pts.length - 1; i > 0 && need <= WYRM.len; i--) {
+      const p0 = pts[i], p1 = pts[i - 1], d = Math.hypot(p0.x - p1.x, p0.y - p1.y);
+      while (acc + d >= need && need <= WYRM.len) { const k = (need - acc) / (d || 1); out.push({ x: p0.x + (p1.x - p0.x) * k, y: p0.y + (p1.y - p0.y) * k, s: need }); need += 3; }
+      acc += d;
+    }
   }
   return out;
 }
+const wyrmR = s => s < 6 ? WYRM.head * 0.92 : 8.4 - 4.8 * Math.pow(s / WYRM.len, 1.15);   // thick neck, tapering tail
 const inArena = (x, y, m = 0) => x > 16 - m && x < 304 + m && y > 16 - m && y < 160 + m;
-const wyrmSpeed = b => 1 + (1 - b.hp / b.maxHp) * 0.75;
+const wyrmSpeed = b => 1 + (1 - b.hp / b.maxHp) * 0.35;
 
 BOSSES.wyrm = {
-  name: 'THE ROCK WYRM', tagline: 'drop dynamite by it when it rears up – then use the laser!', powerSeconds: 160,
+  name: 'THE ROCK WYRM', tagline: 'drop dynamite by it when it rears up – then use the laser!', powerSeconds: 170,
   arena: ['####################',
           '#..................#',
           '#..................#',
@@ -1612,83 +1652,100 @@ BOSSES.wyrm = {
           '#...P..............#',
           '####################'],
   create() {
-    const b = { mode: 'wait', mt: 1.6, plan: 0, stun: 0, dir: 0, jaw: 0, rage: 0 };
-    wyrmSeed(b, WH.FL.x, WH.FL.y + 60, 0, -1);
-    return b;
+    return { mode: 'wait', mt: 1.8, plan: 0, stun: 0, hx: 160, hy: 260, hdir: -PI / 2, jaw: 0, rage: 0, shape: 'neck', trail: [], lean: 0 };
   },
-  respawn(b) { b.mode = 'wait'; b.mt = 2.2; b.stun = 0; wyrmSeed(b, WH.FL.x, WH.FL.y + 60, 0, -1); },
+  respawn(b) { b.mode = 'wait'; b.mt = 2.4; b.stun = 0; b.shape = 'neck'; b.hx = 160; b.hy = 260; },
   center(b) { return { x: b.hx, y: Math.min(b.hy, 150) }; },
   update(b, dt) {
     const sp = wyrmSpeed(b);
-    b.jaw += dt * (b.mode === 'peek' ? 7 : 12);
+    b.jaw += dt * (b.mode === 'peek' ? 6 : 9);
     b.mt -= dt;
+    let want = b.hdir;                               // which way the head should point
     if (b.mode === 'wait') {                           // underground: pick what to do next
       if (b.mt <= 0) {
         const peekNow = b.plan % 3 === 2; b.plan++;
         if (peekNow) { b.next = { kind: 'peek' }; b.from = WH.FL; }
         else {
           const L = WYRM_LUNGES[Math.floor(rnd(WYRM_LUNGES.length))];
-          b.next = { kind: 'lunge', a: WH[L[0]], b: WH[L[1]], c: { x: L[2], y: L[3] } }; b.from = WH[L[0]];
+          b.next = { kind: 'lunge', path: wyrmPath(L[0], L[1], L[2], L[3]) }; b.from = WH[L[0]];
         }
-        b.mode = 'tele'; b.mt = 1.1 / Math.sqrt(sp);
+        b.mode = 'tele'; b.mt = 1.2 / Math.sqrt(sp);
         noiseBurst(0.9, 0.12); tone(48, 1.0, 'sawtooth', 0.06, 38);
       }
-    } else if (b.mode === 'tele') {                    // rumbling, dust and two eyes in the dark: it's coming out HERE
-      const f = b.from, fx = Math.max(20, Math.min(300, f.x)), fy = Math.min(156, f.y);
-      if (Math.random() < 0.6) addP({ type: 'dust', x: fx + rnd(-8, 8), y: fy + rnd(-10, 6), vx: rnd(-30, 30), vy: rnd(-40, 10), life: rnd(0.5, 1), size: rnd(0.6, 1.4), grow: rnd(2, 5) });
-      shake = Math.max(shake, 0.08);
+    } else if (b.mode === 'tele') {                    // rumbling, dust and two eyes in the dark tunnel: it's coming out HERE
+      const f = b.from, fx = f.x + f.out[0] * 2, fy = f.y + f.out[1] * 2;
+      if (Math.random() < 0.6) addP({ type: 'dust', x: fx + rnd(-6, 6) + f.out[0] * 6, y: fy + rnd(-8, 4), vx: f.out[0] * rnd(10, 40) + rnd(-10, 10), vy: f.out[1] * rnd(10, 40) + rnd(-25, 5), life: rnd(0.5, 1), size: rnd(0.6, 1.4), grow: rnd(2, 5) });
+      shake = Math.max(shake, 0.07);
       if (b.mt <= 0) {
         if (b.next.kind === 'lunge') {
-          const n = b.next; b.mode = 'lunge'; b.lt = 0; b.dur = 1.75 / sp; b.path = n;
-          const s0 = bez(n.a, n.c, n.b, 0), s1 = bez(n.a, n.c, n.b, 0.02); wyrmSeed(b, s0.x, s0.y, s1.x - s0.x, s1.y - s0.y);
-        } else { b.mode = 'peek'; b.lt = 0; b.spits = 0; wyrmSeed(b, WH.FL.x, WH.FL.y, 0, -1); }
-        tone(140, 0.5, 'sawtooth', 0.09, 60); noiseBurst(0.5, 0.2); shake = 0.3;
-        const f2 = b.mode === 'peek' ? { x: 160, y: 160 } : { x: Math.max(18, Math.min(302, b.from.x)), y: b.from.y };
-        debris(f2.x, f2.y, level.def.rock, 8, f2.x + (f2.x < 160 ? -20 : f2.x > 160 ? 20 : 0), f2.y + (b.mode === 'peek' ? 20 : 0));
+          const P = b.next.path; b.mode = 'lunge'; b.path = P; b.d = P.dA - 8; b.shape = 'trail'; b.ph = rnd(PI * 2);
+          b.trail = []; for (let d = Math.max(0, b.d - WYRM.len - 30); d <= b.d; d += 2) { const q = pathAt(P, d); b.trail.push({ x: q.x, y: q.y }); }
+          const q = pathAt(P, b.d); b.hx = q.x; b.hy = q.y; b.hdir = Math.atan2(q.ty, q.tx); b.outA = false; b.inB = false;
+        } else { b.mode = 'peek'; b.lt = 0; b.spits = 0; b.shape = 'neck'; b.hx = 160; b.hy = 196; b.hdir = -PI / 2; }
+        tone(140, 0.5, 'sawtooth', 0.09, 60);
       }
-    } else if (b.mode === 'lunge') {                   // racing along its curve, and on into the far hole
-      b.lt += dt / b.dur;
-      const n = b.path; let q;
-      if (b.lt <= 1) q = bez(n.a, n.c, n.b, b.lt);
-      else { const e0 = bez(n.a, n.c, n.b, 0.98), e1 = n.b, k = (b.lt - 1) * 8; q = { x: e1.x + (e1.x - e0.x) * k * 4, y: e1.y + (e1.y - e0.y) * k * 4 }; }
-      wyrmMoveHead(b, q.x, q.y);
-      if (b.lt > 1 && b.lt < 1.03) { const ex = Math.max(18, Math.min(302, n.b.x)); debris(ex, Math.min(156, n.b.y), level.def.rock, 6); noiseBurst(0.3, 0.12); }
-      if (b.lt >= 1.35) { b.mode = 'wait'; b.mt = rnd(0.5, 1.1) / sp; }
-    } else if (b.mode === 'peek') {                    // reared up out of the floor, swaying and spitting rocks
+    } else if (b.mode === 'lunge') {                   // sliding out of one tunnel, across, and into another
+      const P = b.path;
+      b.d += WYRM.speed * sp * dt;
+      const q = pathAt(P, b.d);
+      const fade = Math.max(0, Math.min(1, Math.min(b.d - P.dA, P.dB - b.d) / 40));   // no weave in the tunnels
+      const w = WYRM.weave * Math.sin(b.d * 0.07 + b.ph) * fade;
+      b.hx = q.x - q.ty * w; b.hy = q.y + q.tx * w;
+      const tr = b.trail[b.trail.length - 1];
+      if (!tr || Math.hypot(b.hx - tr.x, b.hy - tr.y) >= 1) b.trail.push({ x: b.hx, y: b.hy });
+      if (b.trail.length > 400) b.trail.splice(0, b.trail.length - 400);
+      want = Math.atan2(q.ty + q.tx * WYRM.weave * 0.07 * Math.cos(b.d * 0.07 + b.ph) * fade, q.tx - q.ty * WYRM.weave * 0.07 * Math.cos(b.d * 0.07 + b.ph) * fade);
+      const mouthFx = (H, intoArena) => { const x = H.x + H.out[0] * 4, y = H.y + H.out[1] * 4;
+        debris(x, y, level.def.rock, 6, x - H.out[0] * 20, y - H.out[1] * 20); for (let i = 0; i < 6; i++) addP({ type: 'dust', x: x + rnd(-6, 6), y: y + rnd(-6, 6), vx: H.out[0] * rnd(10, 50), vy: H.out[1] * rnd(10, 50) - rnd(0, 20), life: rnd(0.6, 1.2), size: rnd(0.8, 1.6), grow: rnd(3, 6) });
+        noiseBurst(intoArena ? 0.4 : 0.3, 0.14); shake = Math.max(shake, intoArena ? 0.3 : 0.15); };
+      if (!b.outA && b.d > P.dA + 4) { b.outA = true; mouthFx(b.from, true); }
+      if (!b.inB && b.d > P.dB) { b.inB = true; mouthFx(WH[P.to], false); }
+      if (b.d >= P.dB + WYRM.len + 24) { b.mode = 'wait'; b.mt = rnd(0.7, 1.3) / sp; }
+    } else if (b.mode === 'peek') {                    // rearing up out of the floor, swaying and spitting rocks
       b.lt += dt;
-      const up = Math.min(1, b.lt / 0.5), down = b.lt > 3.6 ? Math.min(1, (b.lt - 3.6) / 0.5) : 0;
-      const sway = Math.sin(b.lt * 2.2) * 9 * up;
-      wyrmMoveHead(b, 160 + sway, 196 - (196 - 124) * up * (1 - down));
-      const spitAt = [1.0, 1.9, 2.8];
-      if (b.spits < spitAt.length && b.lt > spitAt[b.spits] / Math.min(1.4, sp)) {
+      const up = Math.min(1, b.lt / 0.8), down = b.lt > 4.4 ? Math.min(1, (b.lt - 4.4) / 0.8) : 0, e = t => t * t * (3 - 2 * t);
+      const sway = Math.sin(b.lt * 1.6) * 10 * e(up);
+      b.hx = 160 + sway; b.hy = 196 - (196 - 122) * e(up) * (1 - e(down));
+      b.lean = Math.sin(b.lt * 1.6 - 0.7) * 6;
+      const tx = player.x + PW / 2, ty = player.y + PH / 2;
+      want = up < 1 || down > 0 ? -PI / 2 : Math.atan2(Math.max(-0.4, Math.min(1.1, (ty - b.hy) / 60)), Math.sign(tx - b.hx) || 1);
+      const spitAt = [1.3, 2.4, 3.5];
+      if (b.spits < spitAt.length && b.lt > spitAt[b.spits]) {
         b.spits++;
-        const tx = player.x + PW / 2 + player.vx * 0.5, ty = player.y + PH - 2;
-        bossShoot(b.hx, b.hy - 6, tx, ty, 0.85, 340, 'rock', 2.6);
-        if (sp > 1.4) bossShoot(b.hx, b.hy - 6, tx + rnd(-30, 30), ty, 1.0, 340, 'rock', 2.2);
+        const px = player.x + PW / 2 + player.vx * 0.5, py = player.y + PH - 2;
+        bossShoot(b.hx + Math.cos(b.hdir) * 8, b.hy + Math.sin(b.hdir) * 8, px, py, 0.95, 340, 'rock', 2.6);
+        if (sp > 1.2) bossShoot(b.hx, b.hy - 4, px + rnd(-30, 30), py, 1.1, 340, 'rock', 2.2);
         tone(320, 0.12, 'sawtooth', 0.07, 160); b.jaw = 0;
       }
-      if (b.lt >= 4.1) { b.mode = 'wait'; b.mt = rnd(0.8, 1.4) / sp; }
-    } else if (b.mode === 'stun') {                    // knocked flat beside its hole, plates cracked open
+      if (b.lt >= 5.2) { b.mode = 'wait'; b.mt = rnd(0.9, 1.5) / sp; b.hy = 260; }
+    } else if (b.mode === 'stun') {                    // knocked flat beside its tunnel, plates cracked open
       b.stun -= dt;
-      const k = Math.min(1, (3.4 - b.stun) / 0.4);
-      wyrmMoveHead(b, 160 + b.flop * 26 * k, 124 + (148 - 124) * k);
+      const k = Math.min(1, (3.6 - b.stun) / 0.5), e = k * k * (3 - 2 * k);
+      b.hx = b.sx + (160 + b.flop * 30 - b.sx) * e; b.hy = b.sy + (147 - b.sy) * e;
+      b.lean = -b.flop * 10 * e;
+      want = b.flop > 0 ? 0.45 : PI - 0.45;
       if (Math.random() < 0.25) addP({ type: 'ember', x: b.hx + rnd(-8, 8), y: b.hy + rnd(-6, 6), vx: rnd(-8, 8), vy: rnd(-20, -5), life: rnd(0.4, 0.9), color: '#ff9040', size: 0.6 });
-      if (b.stun <= 0) {                               // furious, it dives back down
-        b.mode = 'wait'; b.mt = 1.0; b.rage = 1;
-        tone(110, 0.8, 'sawtooth', 0.1, 50); noiseBurst(0.6, 0.2);
-        wyrmSeed(b, WH.FL.x, WH.FL.y + 60, 0, -1);
-      }
+      if (b.stun <= 0) { b.mode = 'retreat'; b.lt = 0; b.sx = b.hx; b.sy = b.hy; b.rage = 1; tone(110, 0.8, 'sawtooth', 0.1, 50); noiseBurst(0.6, 0.2); }
+    } else if (b.mode === 'retreat') {                 // furious, it pulls itself back down its tunnel
+      b.lt += dt;
+      const k = Math.min(1, b.lt / 0.9), e = k * k;
+      b.hx = b.sx + (160 - b.sx) * Math.min(1, k * 1.6); b.hy = b.sy + (200 - b.sy) * e; b.lean *= 0.9;
+      want = PI / 2;
+      if (k >= 1) { b.mode = 'wait'; b.mt = 1.0; b.hy = 260; }
     }
+    b.hdir = lerpAng(b.hdir, want, Math.min(1, dt * (b.mode === 'lunge' ? 14 : 6)));
     b.rage = Math.max(0, b.rage - dt * 0.5);
   },
   hitboxes(b) {
     if (b.mode === 'wait' || b.mode === 'tele') return [];
-    const out = [{ x: b.hx - WYRM.head, y: b.hy - WYRM.head + 1, w: WYRM.head * 2, h: WYRM.head * 2 - 2, part: 'head' }];
-    if (b.mode !== 'stun') for (const s of wyrmSegments(b).slice(1)) if (inArena(s.x, s.y, -4)) out.push({ x: s.x - 6, y: s.y - 6, w: 12, h: 12, part: 'body' });
-    return out.filter(h => inArena(h.x + h.w / 2, h.y + h.h / 2, 6));
+    const sp = wyrmSpine(b), out = [];
+    if (inArena(b.hx, b.hy, 6)) out.push({ x: b.hx - WYRM.head, y: b.hy - WYRM.head + 1, w: WYRM.head * 2, h: WYRM.head * 2 - 2, part: 'head' });
+    if (b.mode !== 'stun') for (let i = 3; i < sp.length; i += 3) { const q = sp[i], r = wyrmR(q.s) * 0.85;
+      if (inArena(q.x, q.y, -3)) out.push({ x: q.x - r, y: q.y - r, w: r * 2, h: r * 2, part: 'body' }); }
+    return out;
   },
   touches(b, p) {
-    if (b.mode === 'stun') return false;              // out cold: safe to walk up to
+    if (b.mode === 'stun' || b.mode === 'retreat') return false;   // out cold / slinking off: safe
     for (const h of this.hitboxes(b)) if (overlap({ x: h.x + 2, y: h.y + 2, w: h.w - 4, h: h.h - 4 }, p)) return true;
     return false;
   },
@@ -1706,24 +1763,26 @@ BOSSES.wyrm = {
   onBlast(b, part, cx, cy) {
     if (b.mode === 'peek' && part === 'head') {        // plates crack – it's stunned
       hurtBoss(b, 10); if (b.dying) return;
-      b.mode = 'stun'; b.stun = 3.4; b.flop = cx < b.hx ? 1 : -1;
+      b.mode = 'stun'; b.stun = 3.6; b.flop = cx < b.hx ? 1 : -1; b.sx = b.hx; b.sy = b.hy;
       tone(90, 0.9, 'sawtooth', 0.12, 40); noiseBurst(0.5, 0.25);
       debris(b.hx, b.hy, '#6a5a48', 10, cx, cy);
       addP({ type: 'text', x: b.hx, y: b.hy - 22, vy: -12, life: 1.4, text: 'STUNNED!', color: '#ffd060' });
     } else if (b.mode !== 'stun') hurtBoss(b, 4);     // a glancing blow
   },
   drawHD(g, b) { drawWyrmHD(g, b); },
-  draw(b) {                                          // classic: chunky stone segments
+  draw(b) {                                          // classic: chunky stone rings
+    for (const k of ['LF', 'RF', 'LH', 'RH']) { const h = WH[k]; rect(h.x < 160 ? 0 : 304, h.y - 10, 16, 20, '#000'); }
+    rect(146, 160, 28, 16, '#000');
     if (b.mode === 'wait') return;
-    if (b.mode === 'tele') { const f = b.from, fx = Math.max(18, Math.min(298, f.x)), fy = Math.min(150, f.y);
+    if (b.mode === 'tele') { const f = b.from, fx = f.x + f.out[0] * -6, fy = f.y + f.out[1] * -6;
       if (Math.floor(globalT * 6) % 2) { rect(fx - 4, fy - 2, 2, 2, '#ffb030'); rect(fx + 2, fy - 2, 2, 2, '#ffb030'); } return; }
-    const segs = wyrmSegments(b);
-    for (let i = segs.length - 1; i >= 1; i--) { const s = segs[i]; if (!inArena(s.x, s.y, -2)) continue;
-      const r = 6 - i * 0.18; rect(s.x - r, s.y - r, r * 2, r * 2, i % 2 ? '#7a6a58' : '#6a5a48'); rect(s.x - r, s.y - r, r * 2, 2, '#9a8a78'); }
-    if (inArena(b.hx, b.hy, 4)) {
+    const sp = wyrmSpine(b), vis = (x, y) => (x > 0 && x < 320 && y < 176) && (inArena(x, y, 0) || Math.abs(y - 142) < 10 || Math.abs(y - 54) < 10 || (Math.abs(x - 160) < 14 && y >= 158));
+    for (let i = sp.length - 1; i >= 2; i -= 2) { const q = sp[i]; if (!vis(q.x, q.y)) continue;
+      const r = Math.round(wyrmR(q.s)); rect(q.x - r, q.y - r, r * 2, r * 2, (i >> 1) % 2 ? '#7a6a58' : '#6a5a48'); rect(q.x - r, q.y - r, r * 2, 2, '#9a8a78'); }
+    if (vis(b.hx, b.hy)) {
       const hc = b.hurt > 0 ? '#ffffff' : b.mode === 'stun' ? '#c06030' : '#8a7a66';
       rect(b.hx - 9, b.hy - 8, 18, 16, hc); rect(b.hx - 9, b.hy - 8, 18, 3, '#aa9a86');
-      const ex = Math.cos(b.dir) >= 0 ? 3 : -6;
+      const ex = Math.cos(b.hdir) >= 0 ? 3 : -6;
       rect(b.hx + ex, b.hy - 4, 3, 3, b.mode === 'stun' ? '#402010' : '#ffb030');
     }
   },
@@ -2140,89 +2199,120 @@ function drawSpiderlingHD(g, k) {
   g.fillStyle = '#ff3a2a'; g.fillRect(x + 0.6, y - 0.8, 0.7, 0.7); g.fillRect(x + 1.6, y - 0.6, 0.7, 0.7);
 }
 
+// The burrows: a tunnel cut through each wall tile (and the floor), dark and deepening.
+function wyrmTunnelPath(g, k) {
+  const h = WH[k];
+  if (k === 'FL') { g.moveTo(142, 176); g.lineTo(142, 162); g.quadraticCurveTo(142, 158, 147, 158); g.lineTo(173, 158); g.quadraticCurveTo(178, 158, 178, 162); g.lineTo(178, 176); g.closePath(); return; }
+  const x0 = h.x < 160 ? 0 : 304, x1 = x0 + 16, y = h.y;
+  g.moveTo(x0, y - 11); g.lineTo(x1, y - 11.5); g.lineTo(x1, y + 11.5); g.lineTo(x0, y + 11); g.closePath();
+}
+function drawWyrmTunnelsHD(g, overlay) {
+  for (const k of Object.keys(WH)) {
+    const h = WH[k];
+    g.save(); g.beginPath(); wyrmTunnelPath(g, k);
+    if (!overlay) { g.fillStyle = '#0a0705'; g.fill(); }
+    else {                                             // darkness deepening into the rock, over anything inside
+      g.clip();
+      const gr = k === 'FL' ? g.createLinearGradient(0, 158, 0, 176) : h.x < 160 ? g.createLinearGradient(16, 0, 0, 0) : g.createLinearGradient(304, 0, 320, 0);
+      gr.addColorStop(0, 'rgba(0,0,0,0.25)'); gr.addColorStop(0.6, 'rgba(0,0,0,0.75)'); gr.addColorStop(1, 'rgba(0,0,0,0.97)');
+      g.fillStyle = gr; g.fillRect(0, 0, 320, 176);
+    }
+    g.restore();
+    if (overlay) {                                     // broken rock lips around the mouth
+      g.fillStyle = 'rgba(0,0,0,0.45)'; g.strokeStyle = 'rgba(255,235,200,0.18)'; g.lineWidth = 0.5;
+      if (k === 'FL') {
+        for (let x = 143; x < 178; x += 4) { const r = 1.3 + hash(x, 5, 3) * 1.2; g.beginPath(); g.arc(x, 158.6, r, PI, 0); g.fill(); }
+        g.beginPath(); g.moveTo(143, 157.8); g.lineTo(177, 157.8); g.stroke();
+      } else {
+        const fx = h.x < 160 ? 16 : 304, s2 = h.x < 160 ? -1 : 1;
+        for (let y = h.y - 11; y <= h.y + 11; y += 3.6) { const r = 1.1 + hash(y, k.length, 3) * 1.1; g.beginPath(); g.arc(fx, y, r, s2 > 0 ? -PI / 2 : PI / 2, s2 > 0 ? PI / 2 : PI * 1.5); g.fill(); }
+        g.beginPath(); g.moveTo(h.x < 160 ? 0 : 304, h.y - 11.5); g.lineTo(h.x < 160 ? 16 : 320, h.y - 11.5); g.stroke();
+      }
+    }
+  }
+}
 function drawWyrmHD(g, b) {
-  // the burrow holes, always there in the walls and floor
-  for (const k of ['LF', 'RF', 'LH', 'RH']) {
-    const h = WH[k], x = h.x < 0 ? 16 : 304, y = h.y, s = h.x < 0 ? 1 : -1;
-    const gr = g.createRadialGradient(x - s * 2, y, 1, x - s * 2, y, 13);
-    gr.addColorStop(0, '#000'); gr.addColorStop(0.7, 'rgba(0,0,0,0.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.beginPath(); g.ellipse(x - s * 1.5, y, 7, 12, 0, 0, PI * 2); g.fill();
-  }
-  { const gr = g.createRadialGradient(160, 161, 1, 160, 161, 18);
-    gr.addColorStop(0, '#000'); gr.addColorStop(0.75, 'rgba(0,0,0,0.85)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
-    g.fillStyle = gr; g.beginPath(); g.ellipse(160, 160.5, 17, 4.5, 0, 0, PI * 2); g.fill(); }
-  if (b.mode === 'wait') return;
-  if (b.mode === 'tele') {                             // two amber eyes glinting in the dark of the hole
-    const f = b.from, fx = f.x < 0 ? 18 : f.x > 320 ? 302 : 160, fy = f.y > 170 ? 159 : f.y;
-    const a = 0.4 + 0.6 * Math.abs(Math.sin(globalT * 7));
+  drawWyrmTunnelsHD(g, false);
+  if (b.mode === 'tele') {                             // two amber eyes glinting deep in the tunnel
+    const f = b.from, a = 0.4 + 0.6 * Math.abs(Math.sin(globalT * 7));
+    const ex = f.x - f.out[0] * 7, ey = f.y - f.out[1] * 7;
     g.globalCompositeOperation = 'lighter';
-    for (const dx of [-3, 3]) glow(g, fx + (f.y > 170 ? dx * 1.6 : 0), fy + (f.y > 170 ? 0 : dx), 3.5, `rgba(255,170,40,${a})`);
+    for (const d of [-3, 3]) glow(g, ex + (f.out[1] ? d : 0), ey + (f.out[0] ? d * 0.8 : 0), 3.2, `rgba(255,170,40,${a})`);
     g.globalCompositeOperation = 'source-over';
-    return;
   }
-  g.save();
-  g.beginPath(); g.rect(16, 0, 288, 160.5); g.clip();  // it's half in the rock: only show what's in the arena
-  const segs = wyrmSegments(b), stun = b.mode === 'stun';
-  for (let i = segs.length - 1; i >= 1; i--) {
-    const s = segs[i], nx = segs[i - 1], a = Math.atan2(nx.y - s.y, nx.x - s.x);
-    const r = 7.4 - i * 0.2;
-    g.save(); g.translate(s.x, s.y); g.rotate(a);
-    // belly: hot, glowing between the plates
-    g.fillStyle = '#7a2a08'; g.beginPath(); g.ellipse(0, r * 0.35, r * 0.95, r * 0.75, 0, 0, PI * 2); g.fill();
-    // armour plate: a rounded slab of banded stone
-    const pg = g.createLinearGradient(0, -r, 0, r);
-    pg.addColorStop(0, b.hurt > 0 ? '#ffffff' : '#a8967e'); pg.addColorStop(0.45, '#6e5e4a'); pg.addColorStop(1, '#2a2018');
-    g.fillStyle = pg; g.beginPath(); g.ellipse(0, -r * 0.08, r * 1.05, r * 0.92, 0, PI * 1.02, PI * 1.98); g.lineTo(r * 0.95, r * 0.2); g.quadraticCurveTo(0, r * 0.55, -r * 0.95, r * 0.2); g.closePath(); g.fill();
-    g.strokeStyle = 'rgba(20,12,6,0.6)'; g.lineWidth = 0.5;
-    g.beginPath(); g.moveTo(-r * 0.2, -r * 0.9); g.quadraticCurveTo(r * 0.1, 0, -r * 0.2, r * 0.3); g.stroke();   // seam between plates
-    g.fillStyle = 'rgba(255,240,210,0.22)'; g.beginPath(); g.ellipse(-r * 0.2, -r * 0.55, r * 0.55, r * 0.18, 0, 0, PI * 2); g.fill();
-    g.fillStyle = '#4a3e30'; g.beginPath(); g.moveTo(-r * 0.3, -r * 0.85); g.lineTo(0, -r * 1.35); g.lineTo(r * 0.3, -r * 0.85); g.fill();   // a stubby back spike
+  if (b.mode !== 'wait' && b.mode !== 'tele') {
+    g.save();
+    g.beginPath(); g.rect(16, 16, 288, 144);           // the arena, plus the inside of every tunnel
+    for (const k of Object.keys(WH)) wyrmTunnelPath(g, k);
+    g.clip();
+    const sp = wyrmSpine(b), stun = b.mode === 'stun', hurt = b.hurt > 0;
+    // the body as one bending tube, drawn tail-first in passes so it reads as a solid, plated worm
+    const N = sp.length, nrm = [];
+    for (let i = 0; i < N; i++) {
+      const a2 = sp[Math.max(0, i - 1)], c2 = sp[Math.min(N - 1, i + 1)];
+      let tx = a2.x - c2.x, ty = a2.y - c2.y; const l = Math.hypot(tx, ty) || 1; tx /= l; ty /= l;
+      let nx = ty, ny = -tx; if (ny > 0 || (Math.abs(ny) < 0.2 && nx * Math.cos(b.hdir) < 0)) { nx = -nx; ny = -ny; }   // the "back" faces up
+      nrm.push({ nx, ny, tx, ty });
+    }
+    for (let i = N - 1; i >= 1; i--) { const q = sp[i], r = wyrmR(q.s);
+      g.fillStyle = '#120c08'; g.beginPath(); g.arc(q.x, q.y, r + 0.7, 0, PI * 2); g.fill(); }
+    for (let i = N - 1; i >= 1; i--) { const q = sp[i], r = wyrmR(q.s), n = nrm[i];
+      const band = Math.floor(q.s / 7) % 2;            // alternating stone plates
+      g.fillStyle = hurt ? '#f0e8e0' : band ? '#5c4e3e' : '#4a3e31'; g.beginPath(); g.arc(q.x, q.y, r, 0, PI * 2); g.fill();
+      g.fillStyle = 'rgba(190,70,15,0.55)'; g.beginPath(); g.arc(q.x - n.nx * r * 0.5, q.y - n.ny * r * 0.5, r * 0.5, 0, PI * 2); g.fill(); }   // hot belly
+    for (let i = N - 1; i >= 1; i--) { const q = sp[i], r = wyrmR(q.s), n = nrm[i];
+      g.fillStyle = hurt ? '#ffffff' : Math.floor(q.s / 7) % 2 ? '#8e7c62' : '#77664f'; g.beginPath(); g.arc(q.x + n.nx * r * 0.38, q.y + n.ny * r * 0.38, r * 0.52, 0, PI * 2); g.fill(); }
+    for (let i = N - 1; i >= 1; i--) { const q = sp[i], r = wyrmR(q.s), n = nrm[i];
+      g.fillStyle = 'rgba(255,240,210,0.22)'; g.beginPath(); g.arc(q.x + n.nx * r * 0.58, q.y + n.ny * r * 0.58, r * 0.2, 0, PI * 2); g.fill(); }
+    // plate seams every 7 px, each bowed slightly toward the tail, and a stubby spike on every other plate
+    for (let i = 3; i < N; i += 2) {
+      const q = sp[i], r = wyrmR(q.s), n = nrm[i];
+      if (Math.round(q.s / 3) % 2) continue;
+      const bx = -n.tx * r * 0.35, by = -n.ty * r * 0.35;
+      g.strokeStyle = 'rgba(12,8,4,0.85)'; g.lineWidth = 0.95;
+      g.beginPath(); g.moveTo(q.x + n.nx * r * 0.95, q.y + n.ny * r * 0.95); g.quadraticCurveTo(q.x + bx, q.y + by, q.x - n.nx * r * 0.6, q.y - n.ny * r * 0.6); g.stroke();
+      g.strokeStyle = 'rgba(255,230,190,0.22)'; g.lineWidth = 0.45;
+      g.beginPath(); g.moveTo(q.x + n.nx * r * 0.9 + n.tx * 0.8, q.y + n.ny * r * 0.9 + n.ty * 0.8); g.quadraticCurveTo(q.x + bx + n.tx * 0.8, q.y + by + n.ty * 0.8, q.x - n.nx * r * 0.5 + n.tx * 0.8, q.y - n.ny * r * 0.5 + n.ty * 0.8); g.stroke();
+      if (q.s > 9 && q.s < WYRM.len - 14) {           // a stone spike on each plate, raked back
+        const bx2 = q.x + n.nx * r * 0.85, by2 = q.y + n.ny * r * 0.85, sl = 2.2 + r * 0.22;
+        g.fillStyle = '#3a2e22'; g.beginPath(); g.moveTo(bx2 - n.tx * 1.7, by2 - n.ty * 1.7); g.lineTo(bx2 + n.nx * sl + n.tx * 1.6, by2 + n.ny * sl + n.ty * 1.6); g.lineTo(bx2 + n.tx * 1.5, by2 + n.ty * 1.5); g.fill();
+        g.strokeStyle = 'rgba(255,230,190,0.2)'; g.lineWidth = 0.3; g.beginPath(); g.moveTo(bx2 - n.tx * 1.5, by2 - n.ty * 1.5); g.lineTo(bx2 + n.nx * sl + n.tx * 1.6, by2 + n.ny * sl + n.ty * 1.6); g.stroke();
+      }
+    }
+    // the head, turned smoothly the way it's going (mirrored, never upside down)
+    g.save(); g.translate(b.hx, b.hy); g.rotate(b.hdir); if (Math.cos(b.hdir) < 0) g.scale(1, -1);
+    const jaw = stun ? 0.5 : (b.mode === 'peek' ? 0.15 + 0.35 * Math.max(0, Math.sin(b.jaw)) : 0.22 + 0.16 * Math.sin(b.jaw));
+    g.save(); g.translate(4, 2); g.rotate(jaw);       // lower jaw with teeth
+    g.fillStyle = '#4a3a2c'; g.beginPath(); g.moveTo(-6, 0); g.lineTo(9, 1); g.lineTo(7, 4); g.lineTo(-5, 4.5); g.closePath(); g.fill();
+    g.fillStyle = '#e8dcc0'; for (let t = -3; t < 8; t += 2.6) { g.beginPath(); g.moveTo(t, 1); g.lineTo(t + 0.9, -1.4); g.lineTo(t + 1.8, 1.2); g.fill(); }
+    g.restore();
+    g.globalCompositeOperation = 'lighter'; glow(g, 8, 2.5, 6 + jaw * 6, 'rgba(255,110,30,0.35)'); g.globalCompositeOperation = 'source-over';
+    const hg = g.createLinearGradient(0, -10, 0, 6);
+    hg.addColorStop(0, hurt ? '#ffffff' : '#b8a68c'); hg.addColorStop(0.5, '#76644e'); hg.addColorStop(1, '#30261c');
+    g.fillStyle = hg;
+    g.beginPath(); g.moveTo(-10, 4); g.quadraticCurveTo(-11, -8, 0, -10); g.quadraticCurveTo(10, -10, 13, -2); g.lineTo(12, 2); g.lineTo(-2, 3.5); g.closePath(); g.fill();
+    g.fillStyle = '#efe4cc'; for (let t = 1; t < 12; t += 2.6) { g.beginPath(); g.moveTo(t, 1.6); g.lineTo(t + 0.9, 4.2); g.lineTo(t + 1.8, 1.6); g.fill(); }
+    g.strokeStyle = 'rgba(20,12,6,0.65)'; g.lineWidth = 0.55;
+    g.beginPath(); g.moveTo(-4, -9.5); g.quadraticCurveTo(-1, -3, -6, 3); g.moveTo(3, -10); g.quadraticCurveTo(5, -4, 2, 2); g.stroke();
+    g.fillStyle = '#4e4032'; g.beginPath(); g.moveTo(-6, -8); g.lineTo(-11, -15); g.lineTo(-2, -9.5); g.fill();
+    g.beginPath(); g.moveTo(-1, -9.8); g.lineTo(-4, -16.5); g.lineTo(3, -10); g.fill();
+    g.fillStyle = 'rgba(255,245,220,0.3)'; g.beginPath(); g.ellipse(-1, -7, 5, 1.4, -0.2, 0, PI * 2); g.fill();
+    if (stun) {
+      g.strokeStyle = '#2a1408'; g.lineWidth = 0.7; g.beginPath(); g.moveTo(4, -6.5); g.lineTo(7, -3.5); g.moveTo(7, -6.5); g.lineTo(4, -3.5); g.stroke();
+      g.strokeStyle = `rgba(255,${140 + 60 * Math.sin(globalT * 9)},40,0.95)`; g.lineWidth = 0.6;
+      g.beginPath(); g.moveTo(-8, -4); g.lineTo(-4, -2); g.lineTo(-5, 1); g.moveTo(0, -9); g.lineTo(1, -5); g.lineTo(-1, -3); g.lineTo(2, 0); g.stroke();
+      g.globalCompositeOperation = 'lighter'; glow(g, -2, -3, 10, 'rgba(255,120,30,0.35)'); g.globalCompositeOperation = 'source-over';
+    } else {
+      const ec = b.rage > 0 ? '255,60,40' : '255,180,50';
+      g.fillStyle = '#1a0e06'; g.beginPath(); g.ellipse(5.5, -5, 2.6, 2, 0.2, 0, PI * 2); g.fill();
+      g.fillStyle = `rgb(${ec})`; g.beginPath(); g.ellipse(5.8, -5, 1.6, 1.3, 0.2, 0, PI * 2); g.fill();
+      g.fillStyle = '#000'; g.fillRect(5.6, -6, 0.6, 2);
+      g.globalCompositeOperation = 'lighter'; glow(g, 5.8, -5, 4.5, `rgba(${ec},0.45)`); g.globalCompositeOperation = 'source-over';
+    }
+    g.restore();
     g.restore();
   }
-  // the head
-  const face = Math.cos(b.dir) >= 0 ? 1 : -1;
-  g.save(); g.translate(b.hx, b.hy);
-  let rot = b.dir; if (face < 0) rot = b.dir - PI;
-  if (b.mode === 'peek') rot = (face > 0 ? -1 : 1) * 0.25 + Math.sin(b.lt * 2.2) * 0.12;
-  if (stun) rot = b.flop * 1.25;
-  g.rotate(rot); g.scale(face, 1);
-  const jaw = stun ? 0.5 : (b.mode === 'peek' ? 0.15 + 0.35 * Math.max(0, Math.sin(b.jaw)) : 0.25 + 0.2 * Math.sin(b.jaw));
-  // lower jaw with teeth
-  g.save(); g.translate(4, 2); g.rotate(jaw);
-  g.fillStyle = '#4a3a2c'; g.beginPath(); g.moveTo(-6, 0); g.lineTo(9, 1); g.lineTo(7, 4); g.lineTo(-5, 4.5); g.closePath(); g.fill();
-  g.fillStyle = '#e8dcc0'; for (let t = -3; t < 8; t += 2.6) { g.beginPath(); g.moveTo(t, 1); g.lineTo(t + 0.9, -1.4); g.lineTo(t + 1.8, 1.2); g.fill(); }
-  g.restore();
-  // mouth glow
-  g.globalCompositeOperation = 'lighter'; glow(g, 8, 2.5, 6 + jaw * 6, 'rgba(255,110,30,0.35)'); g.globalCompositeOperation = 'source-over';
-  // skull: wedge of plated stone
-  const hg = g.createLinearGradient(0, -10, 0, 6);
-  hg.addColorStop(0, b.hurt > 0 ? '#ffffff' : '#b8a68c'); hg.addColorStop(0.5, '#76644e'); hg.addColorStop(1, '#30261c');
-  g.fillStyle = hg;
-  g.beginPath(); g.moveTo(-10, 4); g.quadraticCurveTo(-11, -8, 0, -10); g.quadraticCurveTo(10, -10, 13, -2); g.lineTo(12, 2); g.lineTo(-2, 3.5); g.closePath(); g.fill();
-  // upper teeth
-  g.fillStyle = '#efe4cc'; for (let t = 1; t < 12; t += 2.6) { g.beginPath(); g.moveTo(t, 1.6); g.lineTo(t + 0.9, 4.2); g.lineTo(t + 1.8, 1.6); g.fill(); }
-  // plates and horns
-  g.strokeStyle = 'rgba(20,12,6,0.65)'; g.lineWidth = 0.55;
-  g.beginPath(); g.moveTo(-4, -9.5); g.quadraticCurveTo(-1, -3, -6, 3); g.moveTo(3, -10); g.quadraticCurveTo(5, -4, 2, 2); g.stroke();
-  g.fillStyle = '#4e4032'; g.beginPath(); g.moveTo(-6, -8); g.lineTo(-11, -15); g.lineTo(-2, -9.5); g.fill();
-  g.beginPath(); g.moveTo(-1, -9.8); g.lineTo(-4, -16.5); g.lineTo(3, -10); g.fill();
-  g.fillStyle = 'rgba(255,245,220,0.3)'; g.beginPath(); g.ellipse(-1, -7, 5, 1.4, -0.2, 0, PI * 2); g.fill();
-  // eye
-  if (stun) {
-    g.strokeStyle = '#2a1408'; g.lineWidth = 0.7; g.beginPath(); g.moveTo(4, -6.5); g.lineTo(7, -3.5); g.moveTo(7, -6.5); g.lineTo(4, -3.5); g.stroke();
-    // cracked plates glowing with the heat inside
-    g.strokeStyle = `rgba(255,${140 + 60 * Math.sin(globalT * 9)},40,0.95)`; g.lineWidth = 0.6;
-    g.beginPath(); g.moveTo(-8, -4); g.lineTo(-4, -2); g.lineTo(-5, 1); g.moveTo(0, -9); g.lineTo(1, -5); g.lineTo(-1, -3); g.lineTo(2, 0); g.stroke();
-    g.globalCompositeOperation = 'lighter'; glow(g, -2, -3, 10, 'rgba(255,120,30,0.35)'); g.globalCompositeOperation = 'source-over';
-  } else {
-    const ec = b.rage > 0 ? '255,60,40' : '255,180,50';
-    g.fillStyle = '#1a0e06'; g.beginPath(); g.ellipse(5.5, -5, 2.6, 2, 0.2, 0, PI * 2); g.fill();
-    g.fillStyle = `rgb(${ec})`; g.beginPath(); g.ellipse(5.8, -5, 1.6, 1.3, 0.2, 0, PI * 2); g.fill();
-    g.fillStyle = '#000'; g.fillRect(5.6, -6, 0.6, 2);
-    g.globalCompositeOperation = 'lighter'; glow(g, 5.8, -5, 4.5, `rgba(${ec},0.45)`); g.globalCompositeOperation = 'source-over';
-  }
-  g.restore();
-  g.restore();
+  drawWyrmTunnelsHD(g, true);                          // the darkness inside the tunnels swallows whatever's in there
 }
 
 // Destroy the whole connected breakable wall (flood fill), not just one tile.
